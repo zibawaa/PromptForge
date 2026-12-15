@@ -423,6 +423,20 @@ pub fn repair_spoken_text_with_memory(
         }
     }
 
+    // Pass 3C+: General offline Damerau-Levenshtein English typo repair
+    let (spelled_fixed, spelling_hits) = phonetic::correct_common_english_typos(&current, profile);
+    if !spelling_hits.is_empty() && spelled_fixed != current {
+        current = spelled_fixed;
+        for hit in spelling_hits {
+            repairs.push(SpeechRepairItem {
+                original: hit.original,
+                repaired: hit.replacement,
+                kind: "spelling".to_string(),
+                reason: hit.reason,
+            });
+        }
+    }
+
     // Pass 3D: Adaptive Local + Hub Learned Speech Repairs
     current = apply_learned_phrase_pairs(&current, learned_pairs, &mut repairs);
 

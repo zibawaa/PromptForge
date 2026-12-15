@@ -8,13 +8,13 @@ use uuid::Uuid;
 use crate::domains::{self, DomainPack};
 use crate::models::{
     AppSettings, CompletenessReport, DictionaryMatch, EngineProfile, GameBrief, IntentAnalysis,
-    MemoryStore, MissingSlot, PipelineProgress, PromptBlock, PstackSkill,
+    MemoryStore, MissingSlot, PipelineProgress, PromptBlock, PstackSkill, QualityPillar,
     RecommendedGitHubSkill, ResearchBrief, SkillEvaluation, SynthesizeRequest, SynthesizeResult,
     VideoBrief, WebBrief, WordingUpgrade,
 };
 use crate::{
     dictionary, github_skills, llm_profiles, memory, pstack, repair, research, scanner, storage,
-    wording,
+    suggestions, wording,
 };
 
 fn emit_progress(app: &AppHandle, stage: &str, label: &str, detail: &str, percent: u8) {
@@ -78,6 +78,17 @@ pub async fn synthesize_prompt(
 
     let cleaned_speech = wording::clean_spoken_speech(effective_input);
     let mut matched_domains = domains::classify_domains(effective_input, active_profile);
+    if let Some(ref ov) = req_mut.domain_override {
+        if let Some(ov_pack) = domains::find_domain_by_id_or_name(ov) {
+            matched_domains.retain(|(d, _)| d.id != ov_pack.id);
+            matched_domains.insert(0, (ov_pack, 9999));
+        }
+    }
+    let has_explicit_override = req_mut
+        .domain_override
+        .as_deref()
+        .and_then(domains::find_domain_by_id_or_name)
+        .is_some();
     let is_video_mode = req_mut.target_mode == "video_production" || req_mut.video_brief.is_some();
     let is_web_mode =
         !is_video_mode && (req_mut.target_mode == "web_design" || req_mut.web_brief.is_some());
@@ -90,12 +101,16 @@ pub async fn synthesize_prompt(
             matched_domains.retain(|(d, _)| d.id != "video_production");
             matched_domains.insert(0, (vid_pack, 999));
         }
-    } else if is_web_mode && matched_domains.first().map(|(d, _)| d.id) != Some("web_design") {
+    } else if !has_explicit_override
+        && is_web_mode
+        && matched_domains.first().map(|(d, _)| d.id) != Some("web_design")
+    {
         if let Some(web_pack) = domains::DOMAIN_PACKS.iter().find(|d| d.id == "web_design") {
             matched_domains.retain(|(d, _)| d.id != "web_design");
             matched_domains.insert(0, (web_pack, 999));
         }
-    } else if is_pres_mode
+    } else if !has_explicit_override
+        && is_pres_mode
         && matched_domains.first().map(|(d, _)| d.id) != Some("presentations_docs")
     {
         if let Some(pres_pack) = domains::DOMAIN_PACKS
@@ -386,6 +401,14 @@ pub async fn synthesize_prompt(
         &excluded_set,
     );
 
+    let open_suggestions = suggestions::generate_suggestions_with_memory(
+        effective_input,
+        active_profile,
+        &req_mut.accepted_suggestion_ids,
+        &req_mut.dismissed_suggestion_ids,
+        &mem,
+    );
+
     let completeness = compute_completeness_report(
         effective_input,
         primary_domain.id,
@@ -394,6 +417,10 @@ pub async fn synthesize_prompt(
         req_mut.game_brief.as_ref(),
         req_mut.video_brief.as_ref(),
         req_mut.web_brief.as_ref(),
+        req_mut.complexity_override,
+        &req_mut.accepted_suggestion_ids,
+        &req_mut.dismissed_suggestion_ids,
+        open_suggestions.len(),
     );
 
     let master_prompt = join_enabled_blocks(&blocks);
@@ -672,8 +699,14 @@ fn assemble_prompt_blocks(
 ) -> Vec<PromptBlock> {
     let level = intent.inferred_complexity;
     let primary = domains[0];
+    let override_is_video = req
+        .domain_override
+        .as_deref()
+        .and_then(domains::find_domain_by_id_or_name)
+        .is_some_and(|p| p.id == "video_production");
     let is_video = req.target_mode == "video_production"
         || req.video_brief.is_some()
+        || override_is_video
         || (primary.id == "video_production"
             && domains::has_explicit_video_creation_intent(&req.transcript));
 
@@ -691,11 +724,17 @@ fn assemble_prompt_blocks(
     let mut blocks: Vec<PromptBlock> = Vec::new();
     let is_presentation =
         primary.id == "presentations_docs" || req.target_mode == "presentation";
+    let is_general = primary.id == "general_adaptive";
 
     // 01 SCOPE (Prompting Inversion: concise functional scoping replaces theatrical persona fluff on coding/spec models)
     let mode_header = if is_presentation {
         format!(
             "Scope: {} — structure a cohesive, human-crafted slide deck grounded in the user's real source materials, transcript, and prototype with zero generic AI-template clichés.",
+            primary.role_persona
+        )
+    } else if is_general {
+        format!(
+            "Scope: {} — deliver a clear, structured, verifiable response directly addressing the user's goal with zero filler or invented software assumptions.",
             primary.role_persona
         )
     } else {
@@ -827,6 +866,8 @@ fn assemble_prompt_blocks(
     let mut tech_buf = String::new();
     let section_04_heading = if is_presentation {
         "## Presentation & Content Specifications"
+    } else if is_general {
+        "## Core Execution Plan & Quality Specifications"
     } else {
         "## Technical & Architectural Specifications"
     };
@@ -963,6 +1004,11 @@ fn assemble_prompt_blocks(
         let _ = writeln!(
             proof_buf,
             "- Done Gate: Confirm every slide pulls accurate details from the supplied transcript and prototype and reads naturally aloud with zero stock AI phrasing."
+        );
+    } else if is_general {
+        let _ = writeln!(
+            proof_buf,
+            "- Done Gate: Verify every requirement, constraint, and practical boundary case in the request is addressed clearly with zero generic fluff."
         );
     } else if req.target_mode == "coding_agent" {
         let _ = writeln!(
@@ -1377,14 +1423,18 @@ fn build_domain_counterexamples(domain_id: &str, query_lower: &str) -> Vec<&'sta
             "Slide headers, transitions, and speaker notes must read naturally in a student/presenter's voice without recognizable AI clichés or stock templates",
             "Recorded video clips and prototype walkthrough slides must specify exact transition cues and fallback states if live playback stalls",
         ],
+        "general_adaptive" => vec![
+            "Real-world schedule interruptions, resource/time constraints, and ambiguous edge cases must have explicit fallback steps",
+            "Every recommendation must stay practical, concrete, and tailored to the user's real audience without generic padding",
+        ],
         _ => vec![
             "Zero/empty input, malformed boundary payloads, and duplicate consecutive triggers must be handled cleanly with explicit assertions",
         ],
     }
 }
 
-/// Evaluates whether the prompt satisfies high-signal engineering specification completeness
-/// slots before the user copies/pastes it into an external AI.
+/// Evaluates the 6-Pillar 100% Prompt Quality Scale & Roadmap before copying or forging.
+#[allow(clippy::too_many_arguments)]
 pub fn compute_completeness_report(
     text: &str,
     domain_id: &str,
@@ -1393,297 +1443,540 @@ pub fn compute_completeness_report(
     game_brief: Option<&GameBrief>,
     video_brief: Option<&VideoBrief>,
     web_brief: Option<&WebBrief>,
+    complexity_override: Option<u8>,
+    accepted_ids: &[String],
+    dismissed_ids: &[String],
+    open_suggestion_count: usize,
 ) -> CompletenessReport {
     let lower = text.to_lowercase();
+    let word_count = text.split_whitespace().count();
+    let accepted_lower: HashSet<String> = accepted_ids
+        .iter()
+        .map(|s| s.trim().to_lowercase())
+        .collect();
+    let has_acc = |ids: &[&str]| ids.iter().any(|id| accepted_lower.contains(*id));
+    let any_kw = |terms: &[&str]| terms.iter().any(|t| lower.contains(t));
+
+    let is_video = target_mode == "video_production" || domain_id == "video_production";
+    let is_web = !is_video && (target_mode == "web_design" || domain_id == "web_design");
+    let is_pres = !is_video
+        && !is_web
+        && (target_mode == "presentation" || domain_id == "presentations_docs");
+    let is_general = !is_video && !is_web && !is_pres && domain_id == "general_adaptive";
+    let is_perf = !is_video
+        && !is_web
+        && !is_pres
+        && !is_general
+        && (any_kw(&["port", "fps", "optimiz", "perf"]) || domain_id == "graphics_shaders");
+
+    // Pillar 01 (18 pts): Clear Objective & Deliverable
+    let obj_ok = if is_video {
+        word_count >= 5 || video_brief.is_some()
+    } else {
+        word_count >= 5
+    };
+    let obj_pts = if obj_ok {
+        18
+    } else if word_count > 0 {
+        9
+    } else {
+        0
+    };
+    let obj_sugg = if is_video {
+        Some("video_dim_3d_2d")
+    } else {
+        None
+    };
+
+    // Pillar 02 (18 pts): Audience, Context & Grounding
+    let (aud_ok, aud_detail_ok, aud_detail_missing, aud_sugg, aud_fill): (
+        bool,
+        &str,
+        &str,
+        Option<&str>,
+        &str,
+    ) = if is_video {
+        let ok = video_brief.is_some()
+            || has_acc(&["video_camera_action"])
+            || any_kw(&["dolly", "pan", "orbit", "tracking", "handheld", "lens", "mm", "camera"]);
+        (
+            ok,
+            "Camera motion & visual grounding locked",
+            "Missing camera motion & lens framing",
+            Some("video_camera_action"),
+            "Add a 35mm anamorphic slow dolly-in tracking camera move",
+        )
+    } else if is_pres {
+        let ok = has_acc(&["pres_speaker_notes"])
+            || any_kw(&[
+                "school", "class", "play", "teacher", "client", "investors", "audience",
+                "team", "judges", "speaker notes", "talking points", "cue cards",
+            ]);
+        (
+            ok,
+            "Presentation audience & speaker delivery anchored",
+            "Clarify audience & whether natural speaker notes are needed",
+            Some("pres_speaker_notes"),
+            "Tailor tone, vocabulary, and conversational speaker notes for a live presentation audience",
+        )
+    } else if is_web {
+        let ok = web_brief.is_some_and(has_web_brief)
+            || has_acc(&["web_typography"])
+            || any_kw(&[
+                "typography", "font", "type scale", "saas", "portfolio", "developer",
+                "audience", "users", "serif", "sans", "mono",
+            ]);
+        (
+            ok,
+            "Brand voice, audience & typography context grounded",
+            "Define typography hierarchy & target visitor profile",
+            Some("web_typography"),
+            "Use paired editorial display and monospace typography tailored for your target visitors",
+        )
+    } else if is_general {
+        let ok = has_acc(&["gen_audience_tone"])
+            || any_kw(&[
+                "audience", "tone", "beginner", "executive", "teacher", "student", "reader",
+                "client", "for me", "my ", "intermediate",
+            ]);
+        (
+            ok,
+            "Target audience & voice level clear",
+            "Specify who this is for and desired tone/depth",
+            Some("gen_audience_tone"),
+            "Tailor explanation for a practical, general audience with clear actionable framing",
+        )
+    } else if is_perf {
+        let ok = profile.is_some()
+            || any_kw(&[
+                "rust", "c++", "c#", "dx12", "directx", "vulkan", "wgsl", "hlsl", "pc", "xbox",
+                "unreal", "unity", "godot",
+            ]);
+        (
+            ok,
+            "Target hardware, runtime & codebase grounded",
+            "Name the exact runtime, hardware, or subsystem",
+            None,
+            "Specify CPU/GPU runtime thread model and memory layout bounds",
+        )
+    } else {
+        let ok = profile.is_some()
+            || game_brief.is_some_and(has_game_brief)
+            || has_acc(&["game_engine_stack", "game_what_game"])
+            || any_kw(&[
+                "rust", "typescript", "react", "c++", "c#", "python", "sql", "unreal", "unity",
+                "godot", "tauri", "supabase", "api", "html", "css",
+            ]);
+        (
+            ok,
+            "Runtime, engine & domain context grounded",
+            "Name the exact language, engine, or codebase context",
+            Some("game_engine_stack"),
+            "Target explicit module interfaces and typed boundaries in your stack",
+        )
+    };
+
+    // Pillar 03 (16 pts): Scope, Scale & Quantitative Bounds
+    let (scope_ok, scope_detail_ok, scope_detail_missing, scope_sugg, scope_fill): (
+        bool,
+        &str,
+        &str,
+        Option<&str>,
+        &str,
+    ) = if is_video {
+        let ok = video_brief.is_some()
+            || complexity_override.is_some()
+            || has_acc(&["video_format_specs"])
+            || any_kw(&["16:9", "9:16", "2.39:1", "24fps", "60fps", "seconds", "duration", "15s", "10s"]);
+        (
+            ok,
+            "Aspect ratio, runtime & FPS cadence locked",
+            "Missing aspect ratio, clip duration, or FPS target",
+            Some("video_format_specs"),
+            "Structure a 15s clip at 24fps Cinema in 16:9 widescreen",
+        )
+    } else if is_pres {
+        let ok = complexity_override.is_some()
+            || has_acc(&["pres_slide_count"])
+            || any_kw(&[
+                "minute", "minutes", "min", "slides", "slide count", "10-slide", "8-slide",
+                "pacing", "sections",
+            ]);
+        (
+            ok,
+            "Slide count & presentation timing budget locked",
+            "Missing target slide count and presentation minutes",
+            Some("pres_slide_count"),
+            "Structure into 8-10 scannable slides paced for a 5-7 minute live delivery",
+        )
+    } else if is_web {
+        let ok = complexity_override.is_some()
+            || (web_brief.is_some_and(has_web_brief)
+                && web_brief.is_some_and(|w| !w.responsive_a11y.trim().is_empty()))
+            || has_acc(&["web_responsive_a11y"])
+            || any_kw(&["responsive", "320px", "mobile", "breakpoint", "viewport", "grid", "wcag"]);
+        (
+            ok,
+            "Responsive breakpoints & layout geometry bounded",
+            "Lock mobile-to-desktop responsive breakpoints (320px-1440px+)",
+            Some("web_responsive_a11y"),
+            "Validate responsive CSS Grid/Flex layout across 320px mobile, 768px tablet, and 1440px+ desktop with zero horizontal overflow",
+        )
+    } else if is_general {
+        let ok = complexity_override.is_some()
+            || has_acc(&["gen_format_length"])
+            || any_kw(&[
+                "table", "checklist", "bullet", "step-by-step", "week", "weeks", "day", "days",
+                "page", "words", "summary", "guide", "schedule", "budget", "minutes",
+            ]);
+        (
+            ok,
+            "Output format, length & quantitative bounds set",
+            "Define structure, length, or schedule bounds",
+            Some("gen_format_length"),
+            "Format as a concise step-by-step plan with explicit schedule and bounds",
+        )
+    } else if is_perf {
+        let ok = complexity_override.is_some()
+            || any_kw(&["fps", "hz", "ms", "latency", "p99", "budget"]);
+        (
+            ok,
+            "Quantitative FPS / latency budget set",
+            "Set exact target FPS or ms/frame budget",
+            None,
+            "Lock P99 frame time <= 16.6 ms (60 FPS native)",
+        )
+    } else {
+        let ok = complexity_override.is_some()
+            || has_acc(&["game_core_features"])
+            || any_kw(&[
+                "fps", "hz", "ms", "budget", "limit", "invariant", "must", "only", "fixed",
+                "strict", "never", "timeout", "window", "buffer",
+            ]);
+        (
+            ok,
+            "Quantitative bounds & core feature scope locked",
+            "Add concrete bounds, state invariants, or core feature list",
+            Some("game_core_features"),
+            "Enforce deterministic state invariants and bounded complexity",
+        )
+    };
+
+    // Pillar 04 (16 pts): Style, Craft & Anti-Slop Constraints
+    let (style_ok, style_detail_ok, style_detail_missing, style_sugg, style_fill): (
+        bool,
+        &str,
+        &str,
+        Option<&str>,
+        &str,
+    ) = if is_video {
+        let ok = video_brief.is_some()
+            || has_acc(&["video_color_script", "video_dim_3d_2d"])
+            || any_kw(&[
+                "3d", "2d", "cgi", "anime", "photoreal", "neon", "color", "light", "rim", "fog",
+                "noir", "golden", "palette",
+            ]);
+        (
+            ok,
+            "Visual dimension, color script & lighting anchored",
+            "Anchor palette, 3D/2D style, and lighting contrast",
+            Some("video_color_script"),
+            "Use cohesive Neon/Cinema palette with motivated Volumetric Fog & Rim Light",
+        )
+    } else if is_pres {
+        let ok = has_acc(&["pres_anti_ai_style"])
+            || any_kw(&[
+                "palette", "font", "typography", "theme", "human", "unique", "minimal", "clean",
+                "custom", "avoid", "can't let", "cant let", "not look like ai", "generic",
+            ]);
+        (
+            ok,
+            "Human-crafted slide aesthetic & non-AI tone guarded",
+            "Enforce custom understated layout & zero AI clichés",
+            Some("pres_anti_ai_style"),
+            "Use custom understated 2-font PowerPoint master typography and natural human prose free of AI tropes",
+        )
+    } else if is_web {
+        let ok = (web_brief.is_some_and(has_web_brief)
+            && web_brief.is_some_and(|w| !w.color_system.trim().is_empty() || !w.aesthetic_style.trim().is_empty()))
+            || has_acc(&["web_visual_tokens"])
+            || any_kw(&[
+                "token", "palette", "color", "editorial", "monochrome", "swiss", "brutalist",
+                "minimal", "slop", "contrast", "dark",
+            ]);
+        (
+            ok,
+            "Semantic design tokens & anti-slop craft locked",
+            "Define color tokens, visual style, and anti-slop restraint",
+            Some("web_visual_tokens"),
+            "Enforce strict semantic CSS design tokens and typography-first hierarchy with zero AI-slop gradients",
+        )
+    } else if is_general {
+        let ok = has_acc(&["gen_constraints"])
+            || any_kw(&[
+                "avoid", "without", "never", "exclude", "beginner", "filler", "buzzword",
+                "grounded", "under", "no ", "keep",
+            ]);
+        (
+            ok,
+            "Boundaries, exclusions & craft constraints clear",
+            "State what to avoid, exclude, or strictly respect",
+            Some("gen_constraints"),
+            "Avoid generic AI filler, stay grounded in real constraints, and forbid scope creep",
+        )
+    } else if is_perf {
+        let ok = any_kw(&[
+            "native", "parity", "without", "no graphic", "upscal", "quality", "exact", "strict",
+            "never", "preserve",
+        ]);
+        (
+            ok,
+            "Visual/behavior parity constraints explicit",
+            "State what visual or gameplay quality must remain unchanged",
+            None,
+            "Preserve native output quality with zero resolution downscaling or timing drift",
+        )
+    } else {
+        let ok = any_kw(&[
+            "without", "avoid", "never", "no ", "error", "fail", "edge", "fallback", "timeout",
+            "crash", "invalid", "retry", "invariant", "parity", "deterministic",
+        ]);
+        (
+            ok,
+            "Failure boundaries & non-goal constraints explicit",
+            "Define failure modes, edge constraints, or things to avoid",
+            None,
+            "Handle malformed inputs, partial failures, and boundary invariants explicitly",
+        )
+    };
+
+    // Pillar 05 (16 pts): Edge Cases & Verification Gate
+    let (ver_ok, ver_detail_ok, ver_detail_missing, ver_sugg, ver_fill): (
+        bool,
+        &str,
+        &str,
+        Option<&str>,
+        &str,
+    ) = if is_video {
+        let ok = video_brief.is_some()
+            || has_acc(&["video_storyboard"])
+            || any_kw(&["shot", "storyboard", "scene", "beat", "00:", "transition", "match-cut", "resolve"]);
+        (
+            ok,
+            "Shot-by-shot continuity & transitions locked",
+            "Structure timecoded shots & visual transitions",
+            Some("video_storyboard"),
+            "Structure a 4-beat timecoded shot progression with motivated transitions",
+        )
+    } else if is_pres {
+        let ok = has_acc(&["pres_media_cues"])
+            || any_kw(&[
+                "cue", "transition", "fallback", "rehearse", "playback", "walkthrough", "rubric",
+                "check", "verify", "stage",
+            ]);
+        (
+            ok,
+            "Clip/prototype transition cues & rehearsal check set",
+            "Add explicit cue/transition checks for recorded videos & prototype",
+            Some("pres_media_cues"),
+            "Stage dedicated lead-in/takeaway cue slides for recorded videos and prototype walkthrough",
+        )
+    } else if is_web {
+        let ok = (web_brief.is_some_and(has_web_brief)
+            && web_brief.is_some_and(|w| !w.sections_features.is_empty()))
+            || has_acc(&["web_interactive_states"])
+            || any_kw(&[
+                "hover", "focus", "loading", "empty", "error", "overflow", "wcag", "a11y",
+                "keyboard", "tab", "aria", "reduced-motion", "verify",
+            ]);
+        (
+            ok,
+            "Interactive states, keyboard nav & edge verification set",
+            "Specify loading, empty, error & overflow UI states",
+            Some("web_interactive_states"),
+            "Handle hover, focus-visible, loading, empty, and long-text overflow states cleanly with WCAG AA checks",
+        )
+    } else if is_general {
+        let ok = has_acc(&["gen_success_check"])
+            || any_kw(&[
+                "verify", "rubric", "example", "examples", "checklist", "criteria", "recovery",
+                "fallback", "missed", "adjust", "measure",
+            ]);
+        (
+            ok,
+            "Success criteria & fallback verification clear",
+            "Add a self-check rubric, examples, or fallback plan",
+            Some("gen_success_check"),
+            "Include a final self-check rubric and practical fallback guidance if plans slip",
+        )
+    } else if is_perf {
+        let ok = any_kw(&[
+            "profile", "flamegraph", "renderdoc", "benchmark", "measure", "telemetry", "verify",
+            "test", "assert", "check",
+        ]);
+        (
+            ok,
+            "Empirical profiler/benchmark verification gate set",
+            "Add before/after profiling evidence requirements",
+            None,
+            "Benchmark baseline vs candidate via flamegraph/GPU captures",
+        )
+    } else {
+        let ok = any_kw(&[
+            "test", "verify", "assert", "check", "repro", "benchmark", "proof", "flamegraph",
+            "unit", "integration", "edge case",
+        ]);
+        (
+            ok,
+            "Automated test & empirical proof gate set",
+            "Specify passing test or verification command required",
+            None,
+            "Require automated unit/integration tests proving behavior empirically",
+        )
+    };
+
+    // Build Pillars 01-05
+    let mut pillars = vec![
+        QualityPillar {
+            id: "objective".to_string(),
+            index: "01".to_string(),
+            label: "Objective & Deliverable".to_string(),
+            points: obj_pts,
+            max_points: 18,
+            passed: obj_ok,
+            detail: if obj_ok {
+                "Core deliverable & goal stated clearly".to_string()
+            } else {
+                "Expand goal beyond a few words so target output is unambiguous".to_string()
+            },
+            suggestion_id: obj_sugg.map(ToString::to_string),
+            quick_fill: "Clarify exact deliverable and concrete goal outcome".to_string(),
+        },
+        QualityPillar {
+            id: "audience_context".to_string(),
+            index: "02".to_string(),
+            label: "Audience & Grounding".to_string(),
+            points: if aud_ok { 18 } else { 0 },
+            max_points: 18,
+            passed: aud_ok,
+            detail: if aud_ok {
+                aud_detail_ok.to_string()
+            } else {
+                aud_detail_missing.to_string()
+            },
+            suggestion_id: aud_sugg.map(ToString::to_string),
+            quick_fill: aud_fill.to_string(),
+        },
+        QualityPillar {
+            id: "scope_budget".to_string(),
+            index: "03".to_string(),
+            label: "Scope & Scale Bounds".to_string(),
+            points: if scope_ok { 16 } else { 0 },
+            max_points: 16,
+            passed: scope_ok,
+            detail: if scope_ok {
+                scope_detail_ok.to_string()
+            } else {
+                scope_detail_missing.to_string()
+            },
+            suggestion_id: scope_sugg.map(ToString::to_string),
+            quick_fill: scope_fill.to_string(),
+        },
+        QualityPillar {
+            id: "style_constraints".to_string(),
+            index: "04".to_string(),
+            label: "Style & Constraints".to_string(),
+            points: if style_ok { 16 } else { 0 },
+            max_points: 16,
+            passed: style_ok,
+            detail: if style_ok {
+                style_detail_ok.to_string()
+            } else {
+                style_detail_missing.to_string()
+            },
+            suggestion_id: style_sugg.map(ToString::to_string),
+            quick_fill: style_fill.to_string(),
+        },
+        QualityPillar {
+            id: "verification".to_string(),
+            index: "05".to_string(),
+            label: "Checks & Edge Cases".to_string(),
+            points: if ver_ok { 16 } else { 0 },
+            max_points: 16,
+            passed: ver_ok,
+            detail: if ver_ok {
+                ver_detail_ok.to_string()
+            } else {
+                ver_detail_missing.to_string()
+            },
+            suggestion_id: ver_sugg.map(ToString::to_string),
+            quick_fill: ver_fill.to_string(),
+        },
+    ];
+
+    // Pillar 06 (16 pts): Every Clarification Road Visited
+    let visited = accepted_ids.len() + dismissed_ids.len();
+    let total_q = visited + open_suggestion_count;
+    let clar_passed = open_suggestion_count == 0;
+    let clar_pts: u8 = if clar_passed {
+        16
+    } else {
+        ((visited * 16) / total_q.max(1)).min(15) as u8
+    };
+    pillars.push(QualityPillar {
+        id: "clarifications".to_string(),
+        index: "06".to_string(),
+        label: "Clarifications Visited".to_string(),
+        points: clar_pts,
+        max_points: 16,
+        passed: clar_passed,
+        detail: if clar_passed {
+            if total_q == 0 {
+                "Zero open ambiguity popups remaining".to_string()
+            } else {
+                format!("All {visited}/{total_q} clarification questions visited")
+            }
+        } else {
+            format!("{visited}/{total_q} questions visited ({open_suggestion_count} open popup)")
+        },
+        suggestion_id: None,
+        quick_fill: String::new(),
+    });
 
     let mut present_slots = Vec::new();
     let mut missing_slots = Vec::new();
-
-    if target_mode == "video_production" || domain_id == "video_production" {
-        let vb_present = video_brief.is_some();
-        let slots: &[(&str, &str, bool, &str, &str)] = &[
-            (
-                "dim_style",
-                "3D/2D & Visual Style",
-                vb_present || ["3d", "2d", "cgi", "anime", "photoreal", "unreal"].iter().any(|k| lower.contains(k)),
-                "Lock the dimension (3D CGI vs 2D) and visual aesthetic",
-                "Use 3D CGI Photorealistic Cinema visual style",
-            ),
-            (
-                "camera_lens",
-                "Camera & Lens Motion",
-                vb_present || ["dolly", "pan", "orbit", "tracking", "handheld", "lens", "mm", "camera"].iter().any(|k| lower.contains(k)),
-                "Specify camera movement and lens focal length",
-                "Add a 35mm anamorphic slow dolly-in tracking camera move",
-            ),
-            (
-                "color_light",
-                "Color & Lighting",
-                vb_present || ["neon", "color", "light", "rim", "fog", "noir", "golden"].iter().any(|k| lower.contains(k)),
-                "Anchor palette and practical lighting contrast",
-                "Use Neon Cyberpunk palette with motivated Volumetric Fog & Rim Light",
-            ),
-            (
-                "storyboard_beats",
-                "Timing & Shots",
-                vb_present || ["shot", "storyboard", "15s", "10s", "24fps", "60fps", "00:"].iter().any(|k| lower.contains(k)),
-                "Specify clip duration, FPS cadence, and shot progression",
-                "Structure a 15s clip at 24fps Cinema across 4 continuous shot beats",
-            ),
-        ];
-        for &(id, label, ok, question, quick_fill) in slots {
-            if ok {
-                present_slots.push(label.to_string());
-            } else {
-                missing_slots.push(MissingSlot {
-                    id: id.to_string(),
-                    label: label.to_string(),
-                    question: question.to_string(),
-                    quick_fill: quick_fill.to_string(),
-                });
-            }
-        }
-    } else if target_mode == "web_design" || domain_id == "web_design" {
-        let wb_ok = web_brief.is_some_and(has_web_brief);
-        let has_tokens = (wb_ok && web_brief.is_some_and(|w| !w.color_system.trim().is_empty() || !w.typography.trim().is_empty() || !w.aesthetic_style.trim().is_empty()))
-            || ["token", "palette", "color", "font", "typography", "editorial", "monochrome", "swiss", "brutalist"]
-                .iter()
-                .any(|k| lower.contains(k));
-        let has_responsive = (wb_ok && web_brief.is_some_and(|w| !w.responsive_a11y.trim().is_empty()))
-            || ["responsive", "320px", "mobile", "breakpoint", "viewport", "grid"]
-                .iter()
-                .any(|k| lower.contains(k));
-        let has_states = (wb_ok && web_brief.is_some_and(|w| !w.sections_features.is_empty()))
-            || ["hover", "focus", "loading", "empty", "error", "overflow", "modal", "state"]
-                .iter()
-                .any(|k| lower.contains(k));
-        let has_a11y = (wb_ok && web_brief.is_some_and(|w| !w.responsive_a11y.trim().is_empty()))
-            || ["wcag", "contrast", "keyboard", "tab", "aria", "a11y", "reduced-motion", "focus ring"]
-                .iter()
-                .any(|k| lower.contains(k));
-
-        for (id, label, ok, question, quick_fill) in [
-            (
-                "visual_tokens",
-                "Visual System & Tokens",
-                has_tokens,
-                "Define color tokens, typography scale, and aesthetic restraint",
-                "Enforce strict semantic CSS design tokens and typography-first hierarchy with zero AI-slop gradients",
-            ),
-            (
-                "responsive_grid",
-                "Responsive Breakpoints",
-                has_responsive,
-                "Lock mobile-to-desktop responsive layout behavior",
-                "Validate responsive CSS Grid/Flex layout across 320px mobile, 768px tablet, and 1440px+ desktop with zero horizontal overflow",
-            ),
-            (
-                "ui_states",
-                "Interactive & Empty States",
-                has_states,
-                "Specify hover, focus, loading, empty, and error UI states",
-                "Handle hover, focus-visible, loading, empty, and long-text overflow states cleanly with zero layout shift",
-            ),
-            (
-                "wcag_a11y",
-                "Accessibility & WCAG AA",
-                has_a11y,
-                "Add keyboard navigation and contrast invariants",
-                "Enforce WCAG 2.1 AA contrast, semantic HTML landmarks, keyboard Tab/Escape navigation, and prefers-reduced-motion support",
-            ),
-        ] {
-            if ok {
-                present_slots.push(label.to_string());
-            } else {
-                missing_slots.push(MissingSlot {
-                    id: id.to_string(),
-                    label: label.to_string(),
-                    question: question.to_string(),
-                    quick_fill: quick_fill.to_string(),
-                });
-            }
-        }
-    } else if target_mode == "presentation" || domain_id == "presentations_docs" {
-        let has_audience = ["school", "class", "play", "teacher", "client", "investors", "audience", "team", "judges"]
-            .iter()
-            .any(|k| lower.contains(k));
-        let has_sources = ["transcript", "clipchamp", "prototype", "recorded video", "record videos", "outline", "notes", "script"]
-            .iter()
-            .any(|k| lower.contains(k));
-        let has_pacing = ["minute", "min", "slides", "slide count", "10-slide", "8-slide", "pacing"]
-            .iter()
-            .any(|k| lower.contains(k));
-        let has_visual_tone = ["powerpoint", "pptx", "keynote", "palette", "font", "typography", "theme", "human", "unique", "minimal", "clean", "custom"]
-            .iter()
-            .any(|k| lower.contains(k));
-
-        for (id, label, ok, question, quick_fill) in [
-            (
-                "pres_audience",
-                "Audience & Context",
-                has_audience,
-                "Clarify who the audience is and the presentation setting",
-                "Tailor tone, vocabulary, and slide density directly for a live school presentation audience",
-            ),
-            (
-                "pres_sources",
-                "Source Materials (Transcript / Prototype / Clips)",
-                has_sources,
-                "Reference how transcript highlights, recorded videos, and prototype demos connect",
-                "Synthesize key quotes from the Microsoft Clipchamp transcript and stage dedicated cue slides for recorded videos and the prototype",
-            ),
-            (
-                "pres_budget",
-                "Slide Count & Time Budget",
-                has_pacing,
-                "Specify target slide count and presentation duration",
-                "Structure into 8-10 concise slides paced for a 5-7 minute presentation with natural speaker notes",
-            ),
-            (
-                "pres_aesthetic",
-                "Visual Aesthetic & Anti-AI Tone",
-                has_visual_tone,
-                "Lock human-crafted slide typography, layout restraint, and natural voice",
-                "Use a custom, understated 2-font PowerPoint master layout with grounded muted accents and authentic conversational prose (zero generic AI tropes)",
-            ),
-        ] {
-            if ok {
-                present_slots.push(label.to_string());
-            } else {
-                missing_slots.push(MissingSlot {
-                    id: id.to_string(),
-                    label: label.to_string(),
-                    question: question.to_string(),
-                    quick_fill: quick_fill.to_string(),
-                });
-            }
-        }
-    } else if lower.contains("port")
-        || lower.contains("fps")
-        || lower.contains("optimiz")
-        || lower.contains("perf")
-        || domain_id == "graphics_shaders"
-    {
-        let has_budget = ["fps", "hz", "ms", "latency", "p99", "budget"]
-            .iter()
-            .any(|k| lower.contains(k));
-        let has_parity = ["native", "parity", "without", "no graphic", "upscal", "quality", "exact"]
-            .iter()
-            .any(|k| lower.contains(k));
-        let has_stack = profile.is_some()
-            || ["rust", "c++", "c#", "dx12", "directx", "vulkan", "wgsl", "hlsl", "pc", "xbox"]
-                .iter()
-                .any(|k| lower.contains(k));
-        let has_profile = ["profile", "flamegraph", "renderdoc", "benchmark", "measure", "telemetry", "verify"]
-            .iter()
-            .any(|k| lower.contains(k));
-
-        for (id, label, ok, question, quick_fill) in [
-            (
-                "perf_budget",
-                "Target Frame Budget",
-                has_budget,
-                "Set exact target FPS or ms/frame budget",
-                "Lock P99 frame time <= 16.6 ms (60 FPS native)",
-            ),
-            (
-                "parity_rule",
-                "Quality / Behavior Parity",
-                has_parity,
-                "State what visual or gameplay behavior must remain unchanged",
-                "Preserve native output quality with zero resolution downscaling or gameplay timing drift",
-            ),
-            (
-                "runtime_stack",
-                "Runtime & Bottleneck Surface",
-                has_stack,
-                "Specify language/runtime and target subsystem",
-                "Specify CPU/GPU runtime thread model and memory layout bounds",
-            ),
-            (
-                "profiler_gate",
-                "Profiling Verification",
-                has_profile,
-                "Add before/after profiling evidence requirements",
-                "Benchmark baseline vs candidate via flamegraph/GPU captures",
-            ),
-        ] {
-            if ok {
-                present_slots.push(label.to_string());
-            } else {
-                missing_slots.push(MissingSlot {
-                    id: id.to_string(),
-                    label: label.to_string(),
-                    question: question.to_string(),
-                    quick_fill: quick_fill.to_string(),
-                });
-            }
-        }
-    } else {
-        let has_runtime = profile.is_some()
-            || game_brief.is_some_and(has_game_brief)
-            || ["rust", "typescript", "react", "c++", "c#", "python", "sql", "unreal", "unity", "godot"]
-                .iter()
-                .any(|k| lower.contains(k));
-        let has_constraints = ["invariant", "must", "only", "fixed", "strict", "budget", "limit", "never"]
-            .iter()
-            .any(|k| lower.contains(k));
-        let has_failure = ["error", "fail", "edge", "fallback", "timeout", "crash", "invalid", "retry"]
-            .iter()
-            .any(|k| lower.contains(k));
-        let has_verify = ["test", "verify", "assert", "check", "repro", "benchmark", "proof"]
-            .iter()
-            .any(|k| lower.contains(k));
-
-        for (id, label, ok, question, quick_fill) in [
-            (
-                "target_stack",
-                "Language / Subsystem Context",
-                has_runtime,
-                "Name the exact language, runtime, or module boundary",
-                "Target explicit module interfaces and typed boundaries",
-            ),
-            (
-                "hard_invariants",
-                "Invariants & Constraints",
-                has_constraints,
-                "Add concrete bounds, state invariants, or non-goals",
-                "Enforce deterministic state invariants and bounded complexity",
-            ),
-            (
-                "failure_modes",
-                "Failure & Edge-Case Handling",
-                has_failure,
-                "Define what happens on invalid inputs, failures, or race conditions",
-                "Handle malformed inputs, partial failures, and race conditions explicitly",
-            ),
-            (
-                "binary_check",
-                "Empirical Verification Gate",
-                has_verify,
-                "Specify the passing test or reproducible command required",
-                "Require automated unit/integration tests proving behavior empirically",
-            ),
-        ] {
-            if ok {
-                present_slots.push(label.to_string());
-            } else {
-                missing_slots.push(MissingSlot {
-                    id: id.to_string(),
-                    label: label.to_string(),
-                    question: question.to_string(),
-                    quick_fill: quick_fill.to_string(),
-                });
-            }
+    for p in &pillars {
+        if p.passed {
+            present_slots.push(p.label.clone());
+        } else {
+            missing_slots.push(MissingSlot {
+                id: p.id.clone(),
+                label: p.label.clone(),
+                question: p.detail.clone(),
+                quick_fill: p.quick_fill.clone(),
+            });
         }
     }
 
-    let total = (present_slots.len() + missing_slots.len()).max(1);
-    let score = ((present_slots.len() * 100) / total).clamp(15, 100) as u8;
+    let raw_sum: u16 = pillars.iter().map(|p| p.points as u16).sum();
+    let score = raw_sum.clamp(10, 100) as u8;
+    let tier_label = match score {
+        100 => "PERFECT PROMPT",
+        85..=99 => "EXPERT SPEC",
+        65..=84 => "PRODUCTION READY",
+        40..=64 => "DEVELOPING",
+        _ => "ROUGH DRAFT",
+    }
+    .to_string();
+
     CompletenessReport {
         score,
+        tier_label,
         present_slots,
         missing_slots,
+        pillars,
+        questions_visited: visited,
+        questions_total: total_q,
     }
 }
 
@@ -1886,9 +2179,14 @@ mod tests {
             None,
             None,
             None,
+            None,
+            &[],
+            &[],
+            2,
         );
         assert!(rep_incomplete.score < 100);
         assert!(!rep_incomplete.missing_slots.is_empty());
+        assert_eq!(rep_incomplete.pillars.len(), 6);
 
         let rep_port = compute_completeness_report(
             "Optimize our Rust PC port for native 60 FPS without upscaling and measure with flamegraph",
@@ -1898,8 +2196,13 @@ mod tests {
             None,
             None,
             None,
+            None,
+            &[],
+            &[],
+            0,
         );
         assert_eq!(rep_port.score, 100);
+        assert_eq!(rep_port.tier_label, "PERFECT PROMPT");
         assert!(rep_port.missing_slots.is_empty());
 
         let sanitized = sanitize_video_negative_language(
@@ -2125,5 +2428,51 @@ mod tests {
         assert!(!prompt.contains("24fps"));
         assert!(prompt.contains("PowerPoint") || prompt.contains("slide"));
         assert!(prompt.contains("pptx"));
+    }
+
+    #[test]
+    fn roadmap_reaches_100_percent_perfect_prompt_when_all_pillars_and_popups_visited() {
+        let pres_partial = compute_completeness_report(
+            "I am in a play for my school, make a PowerPoint presentation from my Clipchamp transcript",
+            "presentations_docs",
+            "coding_agent",
+            None,
+            None,
+            None,
+            None,
+            None,
+            &[],
+            &[],
+            4,
+        );
+        assert!(pres_partial.score < 100);
+        assert_ne!(pres_partial.tier_label, "PERFECT PROMPT");
+
+        let pres_full = compute_completeness_report(
+            "I am in a play for my school, make a 9-slide 6-minute PowerPoint presentation from my Clipchamp transcript with natural speaker notes, custom understated typography without AI filler, and playback transition cues for our prototype demo",
+            "presentations_docs",
+            "coding_agent",
+            None,
+            None,
+            None,
+            None,
+            None,
+            &[
+                "pres_slide_count".to_string(),
+                "pres_speaker_notes".to_string(),
+                "pres_anti_ai_style".to_string(),
+                "pres_media_cues".to_string(),
+            ],
+            &[],
+            0,
+        );
+        assert_eq!(pres_full.score, 100);
+        assert_eq!(pres_full.tier_label, "PERFECT PROMPT");
+        assert!(pres_full.pillars.iter().all(|p| p.passed));
+        assert_eq!(pres_full.questions_visited, 4);
+        assert_eq!(pres_full.questions_total, 4);
+
+        let ov = domains::find_domain_by_id_or_name("web_design").expect("web_design override");
+        assert_eq!(ov.id, "web_design");
     }
 }

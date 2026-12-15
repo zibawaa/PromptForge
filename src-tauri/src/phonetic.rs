@@ -259,6 +259,368 @@ pub struct PhoneticRecovery {
     pub reason: String,
 }
 
+/// Computes Damerau-Levenshtein (optimal string alignment) distance where adjacent
+/// character transpositions (e.g. `unqiue` -> `unique`) cost 1 edit.
+pub fn damerau_levenshtein_distance(a: &str, b: &str) -> usize {
+    let va: Vec<char> = a.chars().collect();
+    let vb: Vec<char> = b.chars().collect();
+    let n = va.len();
+    let m = vb.len();
+    if n == 0 {
+        return m;
+    }
+    if m == 0 {
+        return n;
+    }
+    let mut d = vec![vec![0usize; m + 1]; n + 1];
+    for (i, row) in d.iter_mut().enumerate().take(n + 1) {
+        row[0] = i;
+    }
+    for j in 0..=m {
+        d[0][j] = j;
+    }
+    for i in 1..=n {
+        for j in 1..=m {
+            let cost = if va[i - 1] == vb[j - 1] { 0 } else { 1 };
+            let mut val = (d[i - 1][j] + 1)
+                .min(d[i][j - 1] + 1)
+                .min(d[i - 1][j - 1] + cost);
+            if i >= 2 && j >= 2 && va[i - 1] == vb[j - 2] && va[i - 2] == vb[j - 1] {
+                val = val.min(d[i - 2][j - 2] + 1);
+            }
+            d[i][j] = val;
+        }
+    }
+    d[n][m]
+}
+
+const COMMON_ENGLISH_LEXICON: &[&str] = &[
+    "about", "above", "accept", "accepted", "access", "accessible", "accessibility", "accurate",
+    "accurately", "achieve", "across", "action", "actions", "active", "actual", "actually",
+    "adapter", "adaptive", "address", "advanced", "aesthetic", "after", "again", "against",
+    "algorithm", "algorithms", "allow", "allows", "almost", "already", "also", "always",
+    "amazing", "among", "amount", "analysis", "analyze", "animation", "animations", "another",
+    "answer", "answers", "appear", "applicable", "application", "approach", "appropriate",
+    "architect", "architecture", "around", "article", "assets", "audience", "audio", "authentic",
+    "author", "automatic", "automatically", "available", "avoid", "awesome",
+    "background", "balance", "balanced", "based", "basic", "basically", "because", "become",
+    "before", "begin", "beginning", "behavior", "behind", "being", "below", "benefit", "benefits",
+    "better", "between", "beyond", "binary", "border", "borderless", "both", "bottom",
+    "boundary", "breakpoints", "brief", "budget", "buffer", "build", "building", "built",
+    "business", "button", "buttons",
+    "calculate", "called", "camera", "cannot", "capture", "cascades", "category", "center",
+    "certain", "challenge", "change", "changes", "character", "check", "checklist", "choice",
+    "choose", "cinema", "cinematic", "clarity", "clean", "clear", "clearly", "client", "clients",
+    "close", "codebase", "coherent", "cohesive", "color", "colors", "colour", "colours",
+    "combat", "combine", "combined", "commands", "comment", "comments", "commercial", "common",
+    "community", "compare", "compile", "complete", "completely", "completeness", "complex",
+    "complexity", "component", "components", "compute", "concept", "concise", "condition",
+    "conditions", "config", "configure", "confirm", "connect", "connection", "consistent",
+    "constantly", "constraint", "constraints", "construct", "contact", "contains", "content",
+    "context", "continue", "contrast", "control", "controls", "convert", "copying", "correct",
+    "correctly", "could", "count", "counterexample", "course", "create", "created", "creating",
+    "creative", "criteria", "critical", "current", "currently", "custom", "customer",
+    "daily", "dashboard", "database", "databases", "debug", "debugging", "decide", "decision",
+    "default", "define", "defined", "definitely", "definition", "definitions", "degree",
+    "deliver", "deliverable", "delivery", "design", "designed", "designer", "designing",
+    "desktop", "detail", "detailed", "details", "detect", "detected", "determine", "deterministic",
+    "develop", "developer", "developers", "developing", "development", "device", "diagram",
+    "dictionary", "different", "direct", "direction", "director", "directly", "disable",
+    "discuss", "display", "distance", "distinctive", "distributed", "document", "documents",
+    "documentation", "doesn", "domain", "domains", "download", "draft", "during", "dynamic",
+    "earlier", "easily", "editor", "editorial", "effect", "effective", "effectively", "effects",
+    "efficient", "either", "element", "elements", "eliminate", "email", "embed", "embedded",
+    "empty", "enable", "enabled", "engine", "engineer", "engineering", "engines", "enough",
+    "ensure", "enter", "entire", "environment", "error", "errors", "especially", "essay",
+    "essential", "establish", "evaluate", "every", "everyone", "everything", "evidence",
+    "exact", "exactly", "example", "examples", "exclude", "execute", "existing", "expand",
+    "expect", "expected", "experience", "expert", "explain", "explicit", "explicitly",
+    "export", "extension", "external", "extra", "extract",
+    "factor", "failed", "failing", "failure", "fallback", "feature", "features", "feedback",
+    "feeling", "feels", "field", "fields", "figure", "files", "filter", "final", "finally",
+    "finding", "first", "fixed", "flicker", "fluid", "focus", "follow", "following", "fonts",
+    "footer", "forbid", "force", "format", "formats", "forward", "found", "frame", "frames",
+    "framework", "friend", "friendly", "front", "frontend", "function", "functions", "future",
+    "games", "gameplay", "general", "generally", "generate", "generated", "generating",
+    "generic", "geometry", "global", "google", "gradient", "gradients", "graphics", "great",
+    "ground", "grounded", "grounding", "group", "guard", "guess", "guide", "guidelines",
+    "handle", "handling", "happen", "happening", "happens", "header", "headers", "health",
+    "helpful", "hierarchy", "higher", "highlight", "highlights", "history", "homepage",
+    "however", "human",
+    "ideas", "identify", "illumination", "image", "images", "immediate", "immediately",
+    "impact", "implement", "implementation", "implemented", "important", "improve", "improved",
+    "improvement", "improvements", "include", "included", "includes", "including", "incorrect",
+    "increase", "index", "indicator", "industry", "infer", "inferred", "information",
+    "initial", "inject", "injected", "input", "inputs", "inside", "inspect", "install",
+    "installer", "instead", "instructions", "integration", "intended", "intent", "interact",
+    "interactive", "interface", "internal", "interview", "invariant", "invariants", "issues",
+    "items",
+    "jargon", "keyboard", "keyword", "keywords", "known",
+    "label", "landing", "language", "languages", "large", "larger", "latency", "later", "latest",
+    "launch", "layer", "layout", "layouts", "learn", "learned", "learning", "least", "level",
+    "levels", "lexicon", "library", "light", "lighting", "likely", "limit", "limits", "linear",
+    "lines", "links", "listen", "little", "local", "locally", "location", "locked", "logic",
+    "longer", "looking", "looks",
+    "machine", "mainly", "maintain", "major", "makes", "making", "manage", "mandatory",
+    "manual", "manually", "marathon", "margin", "match", "matched", "matches", "matching",
+    "material", "materials", "matter", "maybe", "meaning", "means", "measurable", "measure",
+    "mechanism", "media", "medium", "melee", "memory", "mention", "mentioned", "message",
+    "method", "metrics", "micro", "microphone", "microsoft", "middle", "minimal", "minimize",
+    "minimum", "minute", "minutes", "missing", "mobile", "modal", "model", "models", "modern",
+    "module", "modules", "monitor", "monochrome", "motion", "motivated", "movement", "multi",
+    "multiplayer", "multiple", "music",
+    "narrative", "native", "natural", "naturally", "navbar", "necessary", "needed", "needs",
+    "negative", "nested", "netcode", "network", "never", "noise", "normal", "normally", "notes",
+    "nothing", "notice", "number", "numbers",
+    "object", "objective", "objects", "observed", "offline", "often", "online", "opening",
+    "operating", "opinion", "optimal", "optimize", "optimizing", "option", "optional", "options",
+    "order", "original", "other", "otherwise", "outline", "output", "outputs", "outside",
+    "overall", "overflow", "overlap", "override", "overview",
+    "pacing", "package", "pages", "palette", "panel", "paper", "paragraph", "paragraphs",
+    "parallel", "parameter", "parameters", "parry", "parrying", "parse", "parser", "parts",
+    "paste", "paths", "pattern", "patterns", "people", "percent", "perfect", "perform",
+    "performance", "period", "permission", "persona", "personal", "phase", "phases",
+    "phonetic", "phrase", "phrases", "physics", "picker", "piece", "pieces", "pipeline",
+    "pipelines", "pixel", "pixels", "place", "placed", "plain", "planner", "planning",
+    "platform", "platformer", "playback", "player", "playlist", "please", "point", "points",
+    "policy", "policies", "polish", "polished", "popup", "popups", "portfolio", "porting",
+    "position", "possible", "power", "powerpoint", "practical", "practice", "practices",
+    "precise", "precision", "prefer", "preferred", "prepare", "present", "presentation",
+    "presentations", "preserve", "pretty", "prevent", "prevents", "preview", "previous",
+    "previously", "pricing", "primary", "principal", "principles", "prior", "priority",
+    "private", "probably", "problem", "problems", "process", "produce", "product", "production",
+    "profile", "profiler", "program", "project", "projects", "prompt", "prompts", "proper",
+    "properly", "property", "proposal", "protect", "prototype", "prototypes", "provide",
+    "provides", "public", "publish", "published", "purple", "purpose",
+    "quality", "quantitative", "queries", "query", "question", "questions", "queue", "quick",
+    "quickly", "quiet", "quite",
+    "random", "range", "ranked", "ranking", "rather", "ratio", "ratios", "reach", "reached",
+    "react", "reactive", "readability", "ready", "realistic", "really", "reason", "reasons",
+    "receive", "recent", "recently", "recipe", "recommend", "recommended", "recompile",
+    "record", "recorded", "recording", "recover", "recovery", "recursive", "reoccurring",
+    "recurring", "reduce", "reduced", "refresh", "regarding", "region", "regression", "regular",
+    "reject", "rejected", "related", "relative", "release", "releases", "relevant", "reliable",
+    "reliability", "reliable", "remain", "remaining", "remember", "remove", "removed", "render",
+    "rendered", "rendering", "reoccur", "reoccurred", "repair", "repaired", "repairs", "repeat",
+    "repeated", "replace", "replaced", "replacement", "reply", "report", "reports", "require",
+    "required", "requirement", "requirements", "requires", "research", "resolve", "resources",
+    "respect", "respond", "response", "responses", "responsive", "responsiveness", "restrained",
+    "restraint", "result", "results", "return", "returns", "review", "rewrite", "rhythm",
+    "right", "roadmap", "robust", "roguelike", "rollback", "rough", "round", "route", "routing",
+    "rules", "running", "runtime",
+    "sample", "sampling", "sandbox", "saved", "scale", "scanned", "scanner", "scene", "scenes",
+    "schedule", "schema", "school", "scope", "score", "scored", "scoring", "screen", "script",
+    "scripts", "scroll", "search", "second", "seconds", "section", "sections", "security",
+    "select", "selected", "selection", "semantic", "semantics", "send", "sending", "senior",
+    "sense", "sentence", "sentences", "separate", "separated", "sequence", "server", "service",
+    "session", "settings", "setup", "several", "shader", "shaders", "shadow", "shadows",
+    "shallow", "shape", "share", "shared", "sharpen", "sheet", "shift", "shimmer", "short",
+    "shorthand", "should", "showcase", "showing", "shown", "shows", "signal", "signals",
+    "silent", "similar", "simple", "simply", "simulate", "simulation", "since", "single",
+    "sizes", "sketch", "skill", "skills", "sleek", "slide", "slides", "slider", "small",
+    "smaller", "smart", "smooth", "smoothly", "snappy", "social", "solid", "solution",
+    "solutions", "something", "sometimes", "somewhere", "sorted", "sound", "sounds", "source",
+    "sources", "space", "spacing", "speaker", "special", "specific", "specifically",
+    "specification", "specifications", "specificity", "speech", "speed", "spelling", "split",
+    "spoken", "stability", "stable", "stack", "stage", "staged", "stages", "standard",
+    "standards", "start", "started", "starting", "startup", "state", "states", "static",
+    "status", "steady", "stepped", "steps", "still", "stock", "stopped", "stops", "store",
+    "storefront", "story", "storyboard", "storyboards", "strategy", "strategist", "stream",
+    "strict", "strictly", "string", "strings", "strong", "structure", "structured", "studio",
+    "study", "stutter", "stutters", "style", "styled", "styles", "subject", "subjects",
+    "submit", "subset", "subsystem", "subsystems", "success", "such", "suggest", "suggested",
+    "suggestion", "suggestions", "summary", "support", "supported", "supports", "suppress",
+    "surface", "surfaces", "switch", "switching", "symbol", "symbols", "symmetry", "syncing",
+    "syntax", "synthesize", "synthesized", "system", "systems",
+    "table", "tables", "tablet", "tactile", "tailwind", "taking", "talking", "target",
+    "targeted", "targets", "taste", "teacher", "teaching", "team", "technical", "technique",
+    "techniques", "telemetry", "tell", "template", "templates", "temporal", "terms", "testable",
+    "testing", "tests", "text", "thanks", "their", "theme", "themes", "there", "these", "thing",
+    "things", "think", "thinking", "third", "those", "though", "thought", "threads", "three",
+    "threshold", "through", "tight", "timed", "timeline", "timeout", "timer", "times",
+    "timestamp", "timestamps", "title", "titles", "today", "together", "token", "tokens",
+    "tone", "tools", "topic", "topics", "total", "touch", "toward", "track", "tracking",
+    "trailer", "training", "transcript", "transcripts", "transition", "transitions",
+    "translate", "translation", "trees", "trigger", "triggers", "trouble", "trust", "trying",
+    "turning", "turns", "twice", "types", "typescript", "typical", "typography",
+    "unable", "under", "understand", "unique", "units", "universal", "unless", "unlike",
+    "unlock", "unreal", "until", "unusual", "update", "updated", "updates", "upgrade",
+    "upgrades", "upload", "uploaded", "upstream", "usage", "useful", "users", "using", "usually",
+    "utility",
+    "vague", "valid", "validate", "value", "values", "variable", "various", "vector",
+    "vectors", "verbal", "verified", "verify", "verifying", "version", "versus", "video",
+    "videos", "viewer", "viewers", "viewport", "viewports", "virtual", "visible", "visit",
+    "visited", "visual", "visually", "visuals", "voice", "voiced", "volume", "volumetric",
+    "waiting", "walkthrough", "wants", "warning", "watch", "water", "webgl", "webgpu",
+    "webpage", "website", "weeks", "weight", "weights", "where", "whether", "which", "while",
+    "white", "whole", "whose", "widget", "width", "window", "windows", "within", "without",
+    "words", "wording", "works", "workflow", "worst", "would", "write", "writing", "written",
+    "wrong",
+    "yesterday", "young", "youtube", "yours", "yourself",
+    "zero", "zones",
+];
+
+fn common_lexicon_set() -> &'static HashSet<&'static str> {
+    static SET: std::sync::OnceLock<HashSet<&'static str>> = std::sync::OnceLock::new();
+    SET.get_or_init(|| COMMON_ENGLISH_LEXICON.iter().copied().collect())
+}
+
+fn known_tech_vocabulary(profile: Option<&EngineProfile>) -> HashSet<String> {
+    let mut set = HashSet::new();
+    for entry in DICTIONARY_ENTRIES {
+        for part in entry
+            .canonical
+            .split(|c: char| !c.is_alphanumeric())
+            .chain(
+                entry
+                    .triggers
+                    .iter()
+                    .flat_map(|t| t.split(|c: char| !c.is_alphanumeric())),
+            )
+        {
+            if part.len() >= 4 {
+                set.insert(part.to_lowercase());
+            }
+        }
+    }
+    if let Some(p) = profile {
+        for s in &p.symbols {
+            set.insert(s.to_lowercase());
+            for w in dictionary::split_identifier_words(s).split_whitespace() {
+                set.insert(w.to_lowercase());
+            }
+        }
+        for kw in &p.keywords {
+            for w in kw.term.split(|c: char| !c.is_alphanumeric()) {
+                if w.len() >= 4 {
+                    set.insert(w.to_lowercase());
+                }
+            }
+        }
+    }
+    set
+}
+
+fn has_adjacent_char_swap(a: &str, b: &str) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let ab: Vec<char> = a.chars().collect();
+    let bb: Vec<char> = b.chars().collect();
+    let diffs: Vec<usize> = (0..ab.len()).filter(|&i| ab[i] != bb[i]).collect();
+    diffs.len() == 2 && diffs[1] == diffs[0] + 1 && ab[diffs[0]] == bb[diffs[1]] && ab[diffs[1]] == bb[diffs[0]]
+}
+
+/// General offline English spellcheck using Damerau-Levenshtein over a curated frequency
+/// lexicon. Skips acronyms, snake/camel code symbols, dictionary terms, and unknown brands.
+pub fn correct_common_english_typos(
+    input: &str,
+    profile: Option<&EngineProfile>,
+) -> (String, Vec<PhoneticRecovery>) {
+    let lex_set = common_lexicon_set();
+    let tech_set = known_tech_vocabulary(profile);
+
+    let mut out = String::with_capacity(input.len());
+    let mut repairs = Vec::new();
+    let mut seen_repairs = HashSet::new();
+    let mut last_idx = 0usize;
+
+    let bytes = input.as_bytes();
+    let len = bytes.len();
+    let mut i = 0usize;
+    while i < len {
+        if !bytes[i].is_ascii_alphabetic() {
+            i += 1;
+            continue;
+        }
+        let start = i;
+        while i < len && bytes[i].is_ascii_alphabetic() {
+            i += 1;
+        }
+        let end = i;
+        let left_char = if start > 0 {
+            Some(bytes[start - 1] as char)
+        } else {
+            None
+        };
+        let right_char = if end < len {
+            Some(bytes[end] as char)
+        } else {
+            None
+        };
+        // Skip hyphenated/snake/camel/contraction/url-joined code tokens
+        if left_char.is_some_and(|c| matches!(c, '_' | '\'' | '-' | '/' | '.' | '@') || c.is_ascii_digit())
+            || right_char.is_some_and(|c| matches!(c, '_' | '\'' | '-' | '/' | '.') || c.is_ascii_digit())
+        {
+            continue;
+        }
+        let token = &input[start..end];
+        if token.len() < 5 || !token.chars().all(|c| c.is_ascii_lowercase()) {
+            continue;
+        }
+        if lex_set.contains(token) || tech_set.contains(token) {
+            continue;
+        }
+        // Skip common simple plural forms if singular is a known lexicon word
+        if let Some(stem) = token.strip_suffix('s') {
+            if lex_set.contains(stem) {
+                continue;
+            }
+        }
+
+        let first_ch = token.as_bytes()[0];
+        let last_ch = token.as_bytes()[token.len() - 1];
+        let mut best_dist = usize::MAX;
+        let mut best_matches: Vec<&'static str> = Vec::new();
+
+        for &cand in COMMON_ENGLISH_LEXICON {
+            let clen = cand.len();
+            if clen.abs_diff(token.len()) > 2 {
+                continue;
+            }
+            let cand_first = cand.as_bytes()[0];
+            let cand_last = cand.as_bytes()[clen - 1];
+            let adj_first_swap = has_adjacent_char_swap(token, cand);
+            if cand_first != first_ch && !adj_first_swap {
+                continue;
+            }
+            let dist = damerau_levenshtein_distance(token, cand);
+            let max_allowed = if token.len() >= 7 && cand_last == last_ch {
+                2
+            } else {
+                1
+            };
+            if dist == 0 || dist > max_allowed {
+                continue;
+            }
+            if dist < best_dist {
+                best_dist = dist;
+                best_matches.clear();
+                best_matches.push(cand);
+            } else if dist == best_dist {
+                best_matches.push(cand);
+            }
+        }
+
+        if best_matches.len() == 1 {
+            let replacement = best_matches[0];
+            out.push_str(&input[last_idx..start]);
+            out.push_str(replacement);
+            last_idx = end;
+            if seen_repairs.insert(format!("{token}->{replacement}")) {
+                repairs.push(PhoneticRecovery {
+                    original: token.to_string(),
+                    replacement: replacement.to_string(),
+                    canonical: replacement.to_string(),
+                    reason: format!("Offline Damerau-Levenshtein spelling repair: '{token}' -> '{replacement}'"),
+                });
+            }
+        }
+    }
+    out.push_str(&input[last_idx..]);
+    (out, repairs)
+}
+
 /// Symmetric-Delete index over Double Metaphone phonetic keys (edit distance <= 1).
 pub struct PhoneticSymSpell {
     deletes: HashMap<String, Vec<usize>>,
@@ -633,5 +995,23 @@ mod tests {
         let (fixed_nanite, rec3) = recover_phonetic_terms("Enable nano light virtualized mesh", None);
         assert!(fixed_nanite.contains("Nanite"));
         assert!(!rec3.is_empty());
+    }
+
+    #[test]
+    fn corrects_common_english_typos_without_touching_brands() {
+        let raw = "Make the unqiue definiftion quesstion presntation quaility reoccuring algoritm databse with clipchamp supabase shader";
+        let (fixed, recs) = correct_common_english_typos(raw, None);
+        assert!(fixed.contains("unique"), "fixed={fixed}");
+        assert!(fixed.contains("definition"), "fixed={fixed}");
+        assert!(fixed.contains("question"), "fixed={fixed}");
+        assert!(fixed.contains("presentation"), "fixed={fixed}");
+        assert!(fixed.contains("quality"), "fixed={fixed}");
+        assert!(fixed.contains("reoccurring"), "fixed={fixed}");
+        assert!(fixed.contains("algorithm"), "fixed={fixed}");
+        assert!(fixed.contains("database"), "fixed={fixed}");
+        assert!(fixed.contains("clipchamp"), "fixed={fixed}");
+        assert!(fixed.contains("supabase"), "fixed={fixed}");
+        assert!(fixed.contains("shader"), "fixed={fixed}");
+        assert!(recs.len() >= 8);
     }
 }

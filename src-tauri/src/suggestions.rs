@@ -102,6 +102,13 @@ pub fn generate_suggestions_with_memory(
                 category: "clarify".to_string(),
                 inject_keyword: m.canonical.clone(),
                 inject_clause: m.prompt_phrase.clone(),
+                quick_options: vec![
+                    format!("Target `{}` explicitly", m.canonical),
+                    "Inspect callers first".to_string(),
+                ],
+                allow_custom_answer: true,
+                answer_placeholder: format!("Describe how `{}` should change...", m.canonical),
+                roadmap_pillar: "objective".to_string(),
             });
             continue;
         }
@@ -149,6 +156,13 @@ pub fn generate_suggestions_with_memory(
             category: "clarify".to_string(),
             inject_keyword: entry.canonical.to_string(),
             inject_clause: entry.prompt_phrase.to_string(),
+            quick_options: vec![
+                entry.canonical.to_string(),
+                "Include with strict constraints".to_string(),
+            ],
+            allow_custom_answer: true,
+            answer_placeholder: format!("Customize {} details...", entry.canonical),
+            roadmap_pillar: "objective".to_string(),
         });
     }
 
@@ -198,6 +212,13 @@ pub fn generate_suggestions_with_memory(
                 category: "companion".to_string(),
                 inject_keyword: comp.canonical.to_string(),
                 inject_clause: comp.prompt_phrase.to_string(),
+                quick_options: vec![
+                    format!("Include {}", comp.canonical),
+                    "Keep scoped without this".to_string(),
+                ],
+                allow_custom_answer: true,
+                answer_placeholder: format!("Specify how to apply {}...", comp.canonical),
+                roadmap_pillar: "style_constraints".to_string(),
             });
         }
     }
@@ -206,7 +227,7 @@ pub fn generate_suggestions_with_memory(
     let is_video_intent = domains::has_explicit_video_creation_intent(clean);
     if is_video_intent {
         let has_any = |terms: &[&str]| terms.iter().any(|t| lower.contains(t));
-        let video_questions: &[(&str, &str, &str, &str, &str, &[&str])] = &[
+        let video_questions: &[(&str, &str, &str, &str, &str, &[&str], &[&str], &str, &str)] = &[
             (
                 "video_dim_3d_2d",
                 "3D CGI vs 2D Animation",
@@ -214,6 +235,9 @@ pub fn generate_suggestions_with_memory(
                 "Clarifies the core rendering pipeline, textures, depth, and motion style before forging",
                 "3D CGI with stylized cinema shading and realistic volumetric depth",
                 &["3d", "2d", "live-action", "live action", "stop-motion", "cgi", "anime"],
+                &["3D CGI Cinema", "2D Keyframe Animation", "Unreal Engine 5 Real-Time", "Live-Action Cinema"],
+                "e.g. 2D cel animation with painted backgrounds",
+                "objective",
             ),
             (
                 "video_color_script",
@@ -222,6 +246,9 @@ pub fn generate_suggestions_with_memory(
                 "Locks the dominant palette, accent tones, and shadow/highlight lighting contrast",
                 "high-contrast noir palette with electric teal-and-amber rim lighting and moody shadow falloff",
                 &["color", "colour", "palette", "noir", "neon", "pastel", "monochrome", "golden hour"],
+                &["Teal & Orange Rim Light", "Neon Cyberpunk Noir", "Warm Golden Hour Sunlight", "Muted Film Monochrome"],
+                "e.g. Warm golden sunlight with deep indoor shadows",
+                "style_constraints",
             ),
             (
                 "video_storyboard",
@@ -230,6 +257,9 @@ pub fn generate_suggestions_with_memory(
                 "Structures timecoded shots, framing scales, and transitions rather than a single vague scene",
                 "a 4-beat timecoded shot-by-shot storyboard with establishing hook, escalation, climax, and end frame",
                 &["storyboard", "shot list", "scene 1", "beat-by-beat"],
+                &["Auto-generate 4-beat storyboard", "3-shot rapid hook cut", "Single continuous one-take shot"],
+                "e.g. Open wide on alley -> push into close-up",
+                "verification",
             ),
             (
                 "video_camera_action",
@@ -238,6 +268,9 @@ pub fn generate_suggestions_with_memory(
                 "Ensures dynamic visual storytelling and explicit camera trajectory across every beat",
                 "purposeful tracking camera trajectory following a clear action arc and motivated match-cut transition",
                 &["dolly", "tracking shot", "drone", "handheld", "pan", "orbit", "camera move"],
+                &["Slow Dolly-In", "Low-Angle Tracking Shot", "Smooth Orbital Reveal", "Handheld Documentary Push"],
+                "e.g. Camera orbits around character as neon sign flickers",
+                "audience_context",
             ),
             (
                 "video_format_specs",
@@ -246,10 +279,13 @@ pub fn generate_suggestions_with_memory(
                 "Sets delivery frame geometry, runtime budget, and temporal cadence upfront",
                 "16:9 widescreen cinema framing, 15-second tight runtime cut at 24fps",
                 &["16:9", "9:16", "2.39:1", "24fps", "60fps", "seconds", "duration"],
+                &["16:9 · 15s · 24fps Cinema", "9:16 Vertical · 15s · 30fps", "2.39:1 Anamorphic · 20s · 24fps"],
+                "e.g. 9:16 vertical 12 seconds at 60fps",
+                "scope_budget",
             ),
         ];
 
-        for &(qid, term, question, why, clause, skip_terms) in video_questions {
+        for &(qid, term, question, why, clause, skip_terms, opts, placeholder, pillar) in video_questions {
             if accepted_set.contains(qid)
                 || accepted_set.contains(&term.to_lowercase())
                 || dismissed_set.contains(qid)
@@ -267,6 +303,10 @@ pub fn generate_suggestions_with_memory(
                 category: "video".to_string(),
                 inject_keyword: term.to_string(),
                 inject_clause: clause.to_string(),
+                quick_options: opts.iter().map(|s| (*s).to_string()).collect(),
+                allow_custom_answer: true,
+                answer_placeholder: placeholder.to_string(),
+                roadmap_pillar: pillar.to_string(),
             });
         }
     }
@@ -292,7 +332,7 @@ pub fn generate_suggestions_with_memory(
             .any(|kw| lower.contains(kw)));
     if is_web_intent {
         let has_any = |terms: &[&str]| terms.iter().any(|t| lower.contains(t));
-        let web_questions: &[(&str, &str, &str, &str, &str, &[&str])] = &[
+        let web_questions: &[(&str, &str, &str, &str, &str, &[&str], &[&str], &str, &str)] = &[
             (
                 "web_visual_tokens",
                 "Color Tokens & Visual System",
@@ -300,6 +340,9 @@ pub fn generate_suggestions_with_memory(
                 "Replaces generic AI gradients with intentional brand surfaces, contrast ratios, and CSS custom properties",
                 "Swiss editorial design system with semantic background, surface, hairline border, and ink tokens avoiding generic AI-slop gradients",
                 &["palette", "token", "monochrome", "minimal", "brutalist", "editorial", "theme"],
+                &["Swiss Editorial Monochrome", "Warm Paper Minimalist", "High-Contrast Dark Bento", "Technical Brutalist Grid"],
+                "e.g. Warm off-white #FAF9F6 with forest green accents",
+                "style_constraints",
             ),
             (
                 "web_typography",
@@ -308,6 +351,9 @@ pub fn generate_suggestions_with_memory(
                 "Gives the page distinctive editorial character and measurable heading/body hierarchy",
                 "paired editorial display and technical monospace typography governed by a clamped responsive type scale",
                 &["typography", "font", "type scale", "serif", "sans", "mono"],
+                &["Editorial Serif + Mono", "Geometric Display + Sans", "Space Grotesk + JetBrains Mono"],
+                "e.g. Clean geometric sans headings with mono labels",
+                "audience_context",
             ),
             (
                 "web_responsive_a11y",
@@ -316,6 +362,9 @@ pub fn generate_suggestions_with_memory(
                 "Prevents horizontal overflow on narrow phones and ensures accessible keyboard Tab/Escape focus rings",
                 "fluid responsive layout verified across 320px mobile to 1440px+ desktop, WCAG 2.1 AA contrast, and full keyboard focus visibility",
                 &["responsive", "320px", "wcag", "a11y", "accessibility", "keyboard", "zoom"],
+                &["320px-1440px+ + WCAG AA + Keyboard Nav", "Desktop-first + Mobile responsive", "WCAG AAA strict contrast"],
+                "e.g. Mobile-first breakpoints with keyboard Tab support",
+                "scope_budget",
             ),
             (
                 "web_interactive_states",
@@ -324,10 +373,13 @@ pub fn generate_suggestions_with_memory(
                 "Stops UI specs from ignoring broken network states, long copy overflow, or prefers-reduced-motion",
                 "explicit loading, empty, error, long-text overflow states and GPU-composited transitions respecting prefers-reduced-motion",
                 &["loading", "empty state", "error state", "reduced-motion", "skeleton", "hover"],
+                &["Full Loading/Empty/Error + Reduced Motion", "GPU-composited hover transitions", "Static zero-motion interactive UI"],
+                "e.g. Skeleton loaders + inline form validation states",
+                "verification",
             ),
         ];
 
-        for &(qid, term, question, why, clause, skip_terms) in web_questions {
+        for &(qid, term, question, why, clause, skip_terms, opts, placeholder, pillar) in web_questions {
             if accepted_set.contains(qid)
                 || accepted_set.contains(&term.to_lowercase())
                 || dismissed_set.contains(qid)
@@ -345,6 +397,10 @@ pub fn generate_suggestions_with_memory(
                 category: "web_design".to_string(),
                 inject_keyword: term.to_string(),
                 inject_clause: clause.to_string(),
+                quick_options: opts.iter().map(|s| (*s).to_string()).collect(),
+                allow_custom_answer: true,
+                answer_placeholder: placeholder.to_string(),
+                roadmap_pillar: pillar.to_string(),
             });
         }
     }
@@ -353,7 +409,7 @@ pub fn generate_suggestions_with_memory(
     let is_presentation_intent = !is_video_intent && domain_ids.contains(&"presentations_docs");
     if is_presentation_intent {
         let has_any = |terms: &[&str]| terms.iter().any(|t| lower.contains(t));
-        let pres_questions: &[(&str, &str, &str, &str, &str, &[&str])] = &[
+        let pres_questions: &[(&str, &str, &str, &str, &str, &[&str], &[&str], &str, &str)] = &[
             (
                 "pres_slide_count",
                 "Slide Count & Pacing Budget",
@@ -361,6 +417,9 @@ pub fn generate_suggestions_with_memory(
                 "Prevents rushing or cramming too much transcript text onto individual slides",
                 "8-10 scannable slides paced cleanly for a 5-7 minute live delivery",
                 &["slides", "slide count", "minutes", "minute"],
+                &["3-5 min · 5-6 slides", "5-7 min · 8-10 slides", "10-12 min · 12-14 slides", "15+ min · 16+ slides"],
+                "e.g. 6 minutes, 9 slides for school play",
+                "scope_budget",
             ),
             (
                 "pres_speaker_notes",
@@ -369,6 +428,9 @@ pub fn generate_suggestions_with_memory(
                 "Keeps slides minimal and visual while giving you relaxed, authentic talking points to perform",
                 "conversational speaker notes per slide matched to live presentation cadence without scripted AI filler",
                 &["speaker notes", "talking points", "cue cards"],
+                &["Natural conversational speaker notes", "Short bullet cue cards only", "Full word-for-word script", "No speaker notes needed"],
+                "e.g. Conversational tone I can read naturally on stage",
+                "audience_context",
             ),
             (
                 "pres_anti_ai_style",
@@ -377,6 +439,9 @@ pub fn generate_suggestions_with_memory(
                 "Avoids telltale purple AI gradients and robotic phrasing so your deck feels genuinely custom-built",
                 "custom understated slide master typography, grounded palette contrast, and authentic human phrasing free of AI clichés",
                 &["typography", "palette", "font hierarchy"],
+                &["Clean minimal human typography (no AI tropes)", "Warm editorial stage/theater palette", "Bold high-contrast modern slides", "Classic academic layout"],
+                "e.g. Clean, understated school slides — not templated AI glow",
+                "style_constraints",
             ),
             (
                 "pres_media_cues",
@@ -385,10 +450,13 @@ pub fn generate_suggestions_with_memory(
                 "Stages setup/takeaway beats around recorded videos and prototype walkthroughs smoothly",
                 "dedicated lead-in setup and post-playback takeaway cues anchoring recorded videos and the prototype demo",
                 &["playback cue", "transition slide", "demo cue"],
+                &["Dedicated lead-in + takeaway cue slides", "Inline timestamps on content slides", "Live prototype walkthrough at end only"],
+                "e.g. Play Clipchamp video on Slide 4, show prototype on Slide 7",
+                "verification",
             ),
         ];
 
-        for &(qid, term, question, why, clause, skip_terms) in pres_questions {
+        for &(qid, term, question, why, clause, skip_terms, opts, placeholder, pillar) in pres_questions {
             if accepted_set.contains(qid)
                 || accepted_set.contains(&term.to_lowercase())
                 || dismissed_set.contains(qid)
@@ -406,6 +474,89 @@ pub fn generate_suggestions_with_memory(
                 category: "presentation".to_string(),
                 inject_keyword: term.to_string(),
                 inject_clause: clause.to_string(),
+                quick_options: opts.iter().map(|s| (*s).to_string()).collect(),
+                allow_custom_answer: true,
+                answer_placeholder: placeholder.to_string(),
+                roadmap_pillar: pillar.to_string(),
+            });
+        }
+    }
+
+    // 3D. General Cross-Domain Questions (when routed to general_adaptive fallback)
+    let is_general_intent = !is_video_intent
+        && !is_presentation_intent
+        && domain_ids.first().copied() == Some("general_adaptive");
+    if is_general_intent {
+        let has_any = |terms: &[&str]| terms.iter().any(|t| lower.contains(t));
+        let general_questions: &[(&str, &str, &str, &str, &str, &[&str], &[&str], &str, &str)] = &[
+            (
+                "gen_audience_tone",
+                "Audience & Voice",
+                "Who is this for, and what tone or expertise level should the response match?",
+                "Calibrates vocabulary, reading level, and framing to your exact audience",
+                "clear, practical framing tailored specifically to the target audience",
+                &["audience", "tone", "beginner", "executive", "teacher", "student"],
+                &["Clear & practical (general audience)", "Executive / decision-maker brief", "Technical expert depth", "Friendly & student-accessible"],
+                "e.g. High school judges, practical and easy to follow",
+                "audience_context",
+            ),
+            (
+                "gen_format_length",
+                "Output Format & Length",
+                "What exact structure and length do you want back?",
+                "Locks scannable formatting and time/length bounds before generation",
+                "concise step-by-step plan organized with clear actionable sections and explicit bounds",
+                &["table", "checklist", "bullet", "step-by-step", "page", "words", "schedule"],
+                &["Concise step-by-step plan", "Structured table + checklist", "Detailed long-form guide", "Short 1-page summary"],
+                "e.g. Week-by-week schedule table + daily checklist",
+                "scope_budget",
+            ),
+            (
+                "gen_constraints",
+                "Boundaries & Must-Avoids",
+                "Are there any strict limits, tools to avoid, or pitfalls to stay away from?",
+                "Prevents generic filler and enforces real-world constraints upfront",
+                "strictly grounded constraints avoiding generic AI filler, unverified claims, or scope creep",
+                &["avoid", "without", "never", "exclude", "budget", "limit"],
+                &["Avoid generic AI filler & buzzwords", "Keep beginner-friendly (no jargon)", "Strict budget / time constraint"],
+                "e.g. No special equipment needed, under 45 mins/day",
+                "style_constraints",
+            ),
+            (
+                "gen_success_check",
+                "Success Criteria",
+                "How will you check that the output is 100% ready to use?",
+                "Adds a concrete self-check rubric or real-world example at the end",
+                "final self-verification checklist proving every constraint and edge case is covered",
+                &["verify", "rubric", "example", "checklist", "criteria"],
+                &["Include a final self-check rubric", "Include concrete real-world examples", "Verify every requirement with measurable checks"],
+                "e.g. Include rest-day fallback adjustments if a day is missed",
+                "verification",
+            ),
+        ];
+
+        for &(qid, term, question, why, clause, skip_terms, opts, placeholder, pillar) in general_questions {
+            if accepted_set.contains(qid)
+                || accepted_set.contains(&term.to_lowercase())
+                || dismissed_set.contains(qid)
+                || dismissed_set.contains(&term.to_lowercase())
+                || has_any(skip_terms)
+                || !seen_ids.insert(qid.to_string())
+            {
+                continue;
+            }
+            out.push(PromptSuggestion {
+                id: qid.to_string(),
+                term: term.to_string(),
+                question: question.to_string(),
+                why_suggested: why.to_string(),
+                category: "general".to_string(),
+                inject_keyword: term.to_string(),
+                inject_clause: clause.to_string(),
+                quick_options: opts.iter().map(|s| (*s).to_string()).collect(),
+                allow_custom_answer: true,
+                answer_placeholder: placeholder.to_string(),
+                roadmap_pillar: pillar.to_string(),
             });
         }
     }
@@ -434,7 +585,7 @@ pub fn generate_suggestions_with_memory(
 
     if is_game_intent {
         let has_any = |terms: &[&str]| terms.iter().any(|t| lower.contains(t));
-        let game_questions: &[(&str, &str, &str, &str, &str, bool)] = &[
+        let game_questions: &[(&str, &str, &str, &str, &str, bool, &[&str], &str, &str)] = &[
             (
                 "game_what_game",
                 "Game Concept & Genre",
@@ -445,6 +596,9 @@ pub fn generate_suggestions_with_memory(
                     "soulslike", "metroidvania", "roguelike", "fps", "platformer",
                     "fighting game", "rpg", "open world", "shooter",
                 ]),
+                &["3rd-person Action / Soulslike", "2D Metroidvania / Platformer", "First-Person Shooter", "Top-Down Roguelike"],
+                "e.g. Fast 3rd-person samurai boss rush with deflections",
+                "objective",
             ),
             (
                 "game_engine_stack",
@@ -456,6 +610,9 @@ pub fn generate_suggestions_with_memory(
                     || has_any(&[
                         "unreal", "ue5", "unity", "godot", "roblox", "luau", "rust", "c++", "c#", "gdscript",
                     ]),
+                &["Unreal Engine 5 (C++)", "Unity (C#)", "Godot 4 (GDScript/C#)", "Custom Rust / C++", "Roblox (Luau)"],
+                "e.g. Unity 6 in C# with fixed 60Hz tick",
+                "audience_context",
             ),
             (
                 "game_core_features",
@@ -464,10 +621,13 @@ pub fn generate_suggestions_with_memory(
                 "Turns subjective feel goals like 'snappy' into explicit combat subsystems and cancel windows",
                 "frame-exact parrying, input buffering, hitstop feedback, dodge i-frames, and animation cancel windows",
                 has_any(&["core features", "posture", "combo cancel", "lock-on"]),
+                &["Parry + Hitstop + Input Buffering", "Dodge I-Frames + Combo Cancels", "Posture Stagger + Lock-On Camera"],
+                "e.g. Directional deflects + posture break finishers",
+                "scope_budget",
             ),
         ];
 
-        for &(qid, term, question, why, clause, already_known) in game_questions {
+        for &(qid, term, question, why, clause, already_known, opts, placeholder, pillar) in game_questions {
             if already_known
                 || accepted_set.contains(qid)
                 || accepted_set.contains(&term.to_lowercase())
@@ -485,6 +645,10 @@ pub fn generate_suggestions_with_memory(
                 category: "game_context".to_string(),
                 inject_keyword: term.to_string(),
                 inject_clause: clause.to_string(),
+                quick_options: opts.iter().map(|s| (*s).to_string()).collect(),
+                allow_custom_answer: true,
+                answer_placeholder: placeholder.to_string(),
+                roadmap_pillar: pillar.to_string(),
             });
         }
     }
@@ -497,7 +661,10 @@ pub fn generate_suggestions_with_memory(
         .map(|(idx, s)| {
             let base_prio = if s.category == "video" {
                 20
-            } else if s.category == "game_context" || s.category == "web_design" {
+            } else if matches!(
+                s.category.as_str(),
+                "game_context" | "web_design" | "presentation" | "general"
+            ) {
                 12
             } else if s.category == "clarify" {
                 10
@@ -509,7 +676,7 @@ pub fn generate_suggestions_with_memory(
         })
         .collect();
     ranked.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
-    ranked.into_iter().take(4).map(|(_, _, s)| s).collect()
+    ranked.into_iter().take(6).map(|(_, _, s)| s).collect()
 }
 
 fn is_explicit_game_making_intent(lower: &str) -> bool {
@@ -681,5 +848,25 @@ mod tests {
             sugs
         );
         assert!(sugs.iter().any(|s| s.category == "presentation"));
+        assert!(sugs
+            .iter()
+            .filter(|s| s.category == "presentation")
+            .all(|s| !s.quick_options.is_empty() && s.allow_custom_answer));
+    }
+
+    #[test]
+    fn generates_answerable_general_questions_for_cross_domain_prompts() {
+        let sugs = generate_suggestions_with_memory(
+            "Plan a 4-week half-marathon training plan for me",
+            None,
+            &[],
+            &[],
+            &MemoryStore::default(),
+        );
+        assert!(sugs.iter().any(|s| s.category == "general"));
+        assert!(sugs
+            .iter()
+            .filter(|s| s.category == "general")
+            .all(|s| !s.quick_options.is_empty() && s.allow_custom_answer));
     }
 }

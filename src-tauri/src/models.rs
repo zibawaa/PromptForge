@@ -184,6 +184,9 @@ pub struct SynthesizeRequest {
     pub target_ai: String,
     pub game_brief: Option<GameBrief>,
     pub web_brief: Option<WebBrief>,
+    pub domain_override: Option<String>,
+    pub accepted_suggestion_ids: Vec<String>,
+    pub dismissed_suggestion_ids: Vec<String>,
 }
 
 impl Default for SynthesizeRequest {
@@ -204,6 +207,9 @@ impl Default for SynthesizeRequest {
             target_ai: "other".to_string(),
             game_brief: None,
             web_brief: None,
+            domain_override: None,
+            accepted_suggestion_ids: Vec::new(),
+            dismissed_suggestion_ids: Vec::new(),
         }
     }
 }
@@ -230,10 +236,28 @@ pub struct MissingSlot {
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(default)]
+pub struct QualityPillar {
+    pub id: String,
+    pub index: String,
+    pub label: String,
+    pub points: u8,
+    pub max_points: u8,
+    pub passed: bool,
+    pub detail: String,
+    pub suggestion_id: Option<String>,
+    pub quick_fill: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
 pub struct CompletenessReport {
     pub score: u8,
+    pub tier_label: String,
     pub present_slots: Vec<String>,
     pub missing_slots: Vec<MissingSlot>,
+    pub pillars: Vec<QualityPillar>,
+    pub questions_visited: usize,
+    pub questions_total: usize,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -483,7 +507,8 @@ pub struct DictionaryMatch {
     pub match_kind: String, // "exact" | "phrase" | "fuzzy"
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
 pub struct PromptSuggestion {
     pub id: String,
     pub term: String,
@@ -492,6 +517,10 @@ pub struct PromptSuggestion {
     pub category: String,
     pub inject_keyword: String,
     pub inject_clause: String,
+    pub quick_options: Vec<String>,
+    pub allow_custom_answer: bool,
+    pub answer_placeholder: String,
+    pub roadmap_pillar: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]

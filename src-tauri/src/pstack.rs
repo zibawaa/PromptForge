@@ -850,7 +850,8 @@ pub fn evaluate_all_skills(
     let is_presentation = target_mode == "presentation"
         || dom_lower.contains("presentation")
         || dom_lower.contains("slide");
-    let is_non_coding_mode = is_video || is_presentation;
+    let is_general = dom_lower.contains("general & cross-domain") || dom_lower == "general_adaptive";
+    let is_non_coding_mode = is_video || is_presentation || is_general;
     let has_bug = contains_any(&query_lower, &["bug", "fix", "crash", "drift", "repro", "jitter", "broken", "fail", "error", "panic"]);
     let has_arch = contains_any(&query_lower, &["design", "system", "engine", "architect", "architecture", "module", "subsystem", "shader", "combat", "mechanic", "feature", "pipeline", "framework"]);
     let has_state = contains_any(&query_lower, &["combat", "parry", "state", "animation", "netcode", "snappy", "fsm", "transition", "workflow"]);

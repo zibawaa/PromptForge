@@ -292,6 +292,16 @@ const PRESENTATIONS_DOCS_RULES: &[WordingRule] = &[
     },
 ];
 
+pub fn find_domain_by_id_or_name(key: &str) -> Option<&'static DomainPack> {
+    let trimmed = key.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    DOMAIN_PACKS
+        .iter()
+        .find(|d| d.id.eq_ignore_ascii_case(trimmed) || d.name.eq_ignore_ascii_case(trimmed))
+}
+
 pub fn has_explicit_video_creation_intent(text: &str) -> bool {
     let lower = text.to_lowercase();
     let tokens: std::collections::HashSet<&str> = lower
@@ -301,37 +311,17 @@ pub fn has_explicit_video_creation_intent(text: &str) -> bool {
 
     let phrase_has_bounds = |needle: &str| contains_word_boundary(&lower, needle);
 
-    let unambiguous_video_phrases = [
-        "short film",
-        "music video",
-        "3d animation",
-        "2d animation",
-        "motion graphics",
-        "cinematic clip",
-        "promo video",
-        "launch video",
-        "teaser video",
-        "commercial video",
-        "youtube intro",
-        "video prompt",
-        "video director",
-    ];
-    let unambiguous_video_tokens = [
-        "trailer",
-        "cutscene",
-        "animatic",
-        "storyboard",
-        "sora",
-        "veo",
-        "runway",
-        "kling",
-    ];
-    if unambiguous_video_phrases.iter().any(|p| phrase_has_bounds(p))
-        || unambiguous_video_tokens.iter().any(|t| tokens.contains(t))
+    // Explicit AI-video generation tool / mode signals take precedence even if mentioning websites/decks
+    let explicit_ai_video_tools = ["sora", "veo", "runway", "kling", "animatic"];
+    let explicit_ai_video_phrases = ["video prompt", "video director"];
+    if explicit_ai_video_tools.iter().any(|t| tokens.contains(t))
+        || explicit_ai_video_phrases.iter().any(|p| phrase_has_bounds(p))
     {
         return true;
     }
 
+    // Primary non-video deliverables: if user wants a presentation, website, essay, or software bugfix
+    // (even if it embeds/references videos or discusses a 3D animation studio / video player), stay out of Video Director mode.
     let non_video_phrases = [
         "slide deck",
         "google slides",
@@ -344,6 +334,10 @@ pub fn has_explicit_video_creation_intent(text: &str) -> bool {
         "have videos",
         "embed video",
         "video call",
+        "landing page",
+        "web design",
+        "video player",
+        "media player",
     ];
     let non_video_tokens = [
         "powerpoint",
@@ -359,11 +353,37 @@ pub fn has_explicit_video_creation_intent(text: &str) -> bool {
         "clipchamp",
         "transcript",
         "transcripts",
+        "website",
+        "webpage",
+        "homepage",
+        "storefront",
+        "crash",
+        "bug",
     ];
     if non_video_phrases.iter().any(|p| phrase_has_bounds(p))
         || non_video_tokens.iter().any(|t| tokens.contains(t))
     {
         return false;
+    }
+
+    let unambiguous_video_phrases = [
+        "short film",
+        "music video",
+        "3d animation",
+        "2d animation",
+        "motion graphics",
+        "cinematic clip",
+        "promo video",
+        "launch video",
+        "teaser video",
+        "commercial video",
+        "youtube intro",
+    ];
+    let unambiguous_video_tokens = ["trailer", "cutscene", "storyboard", "tiktok"];
+    if unambiguous_video_phrases.iter().any(|p| phrase_has_bounds(p))
+        || unambiguous_video_tokens.iter().any(|t| tokens.contains(t))
+    {
+        return true;
     }
 
     let explicit_creation_phrases = [
@@ -380,7 +400,7 @@ pub fn has_explicit_video_creation_intent(text: &str) -> bool {
         "awesome video",
         "youtube video",
     ];
-    if explicit_creation_phrases.iter().any(|p| phrase_has_bounds(p)) || tokens.contains("tiktok") {
+    if explicit_creation_phrases.iter().any(|p| phrase_has_bounds(p)) {
         return true;
     }
 
@@ -391,6 +411,94 @@ pub fn has_explicit_video_creation_intent(text: &str) -> bool {
     let video_targets = ["video", "videos", "animation", "commercial", "reel", "reels"];
     creation_verbs.iter().any(|v| tokens.contains(v))
         && video_targets.iter().any(|t| tokens.contains(t))
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TokenRole {
+    Deliverable,
+    Neutral,
+    Context,
+}
+
+#[derive(Clone, Copy)]
+struct WordOccurrence<'a> {
+    word: &'a str,
+    byte_start: usize,
+    role: TokenRole,
+}
+
+fn analyze_token_roles(lower: &str) -> Vec<WordOccurrence<'_>> {
+    let mut occs = Vec::new();
+    let goal_verbs = [
+        "make", "making", "build", "building", "create", "creating", "design", "designing",
+        "write", "writing", "draft", "drafting", "optimize", "optimizing", "fix", "fixing",
+        "debug", "debugging", "implement", "implementing", "refactor", "refactoring",
+        "generate", "generating", "perform", "performing", "prepare", "preparing", "plan",
+        "planning", "port", "porting", "recompile", "audit", "review",
+    ];
+    let context_single = ["have", "has", "had", "using", "about", "regarding", "showcase"];
+
+    for clause in lower.split(['.', '!', '?', ';', ',']) {
+        let base_offset = clause.as_ptr() as usize - lower.as_ptr() as usize;
+        let mut raw_words: Vec<(&str, usize)> = Vec::new();
+        let mut in_word = false;
+        let mut w_start = 0usize;
+        for (idx, ch) in clause.char_indices() {
+            let is_tok = ch.is_alphanumeric() || ch == '_' || ch == '-';
+            if is_tok && !in_word {
+                w_start = idx;
+                in_word = true;
+            } else if !is_tok && in_word {
+                raw_words.push((&clause[w_start..idx], base_offset + w_start));
+                in_word = false;
+            }
+        }
+        if in_word {
+            raw_words.push((&clause[w_start..], base_offset + w_start));
+        }
+
+        let mut last_goal: Option<usize> = None;
+        let mut last_ctx: Option<usize> = None;
+        for (i, &(w, bs)) in raw_words.iter().enumerate() {
+            let prev = if i > 0 { raw_words[i - 1].0 } else { "" };
+            let is_bigram_ctx = matches!(
+                (prev, w),
+                ("i", "have")
+                    | ("we", "have")
+                    | ("from", "my")
+                    | ("from", "our")
+                    | ("with", "my")
+                    | ("based", "on")
+            );
+            let role = if goal_verbs.contains(&w) {
+                last_goal = Some(i);
+                TokenRole::Deliverable
+            } else if is_bigram_ctx || context_single.contains(&w) {
+                last_ctx = Some(i);
+                TokenRole::Context
+            } else {
+                let gd = last_goal
+                    .map(|g| i.saturating_sub(g))
+                    .filter(|&d| d > 0 && d <= 6);
+                let cd = last_ctx
+                    .map(|c| i.saturating_sub(c))
+                    .filter(|&d| d > 0 && d <= 5);
+                match (gd, cd) {
+                    (Some(g), Some(c)) if g < c => TokenRole::Deliverable,
+                    (Some(_), None) => TokenRole::Deliverable,
+                    (Some(g), Some(c)) if c <= g => TokenRole::Context,
+                    (None, Some(_)) => TokenRole::Context,
+                    _ => TokenRole::Neutral,
+                }
+            };
+            occs.push(WordOccurrence {
+                word: w,
+                byte_start: bs,
+                role,
+            });
+        }
+    }
+    occs
 }
 
 fn contains_word_boundary(haystack_lower: &str, needle: &str) -> bool {
@@ -816,17 +924,50 @@ pub static DOMAIN_PACKS: &[DomainPack] = &[
             "Confirm keyboard-only Tab/Shift+Tab/Enter/Escape navigation, WCAG AA contrast, and production typecheck/bundle build with zero errors.",
         ],
     },
+    DomainPack {
+        id: "general_adaptive",
+        name: "General & Cross-Domain Prompting",
+        role_persona: "Principal Domain Strategist & Prompt Architect",
+        trigger_terms: &[],
+        wording_rules: &[],
+        core_keywords: &[
+            "clear deliverable objective",
+            "audience & voice calibration",
+            "explicit scope & length bounds",
+            "concrete examples & structure",
+            "non-goals & anti-slop clarity",
+            "self-verification checklist",
+        ],
+        techniques: &[
+            "State the exact deliverable format, target audience, and length or time horizon upfront before expanding supporting details.",
+            "Replace vague quality adjectives with observable criteria, step-by-step progression, and concrete real-world constraints.",
+            "Separate mandatory requirements from helpful optional enhancements so the response stays focused and scannable.",
+            "End with a self-verification check confirming every constraint, boundary condition, and user preference is satisfied cleanly.",
+        ],
+        implicit_requirements: &[
+            "Explicit target audience, tone, and output format matching the user's real goal",
+            "Clear quantitative boundaries (steps, timeframe, schedule, budget, or length limit)",
+            "Practical edge-case handling or realistic fallback options when real-world plans deviate",
+        ],
+        anti_patterns: &[
+            "Generic filler introductions, padded fluff paragraphs, or vague platitudes",
+            "Inventing unrequested software/code/cinema assumptions outside the user's actual request",
+            "Omitting concrete schedules, actionable steps, or measurable completion criteria",
+        ],
+        verification_checks: &[
+            "Confirm every stated constraint, audience need, and practical edge case in the request is directly addressed.",
+            "Verify the final output matches the requested format, length, and tone with zero generic fluff.",
+        ],
+    },
 ];
 
 pub fn classify_domains(
     transcript: &str,
     profile: Option<&EngineProfile>,
 ) -> Vec<(&'static DomainPack, u32)> {
+    const MIN_DOMAIN_CONFIDENCE: u32 = 18;
     let lower = transcript.to_lowercase();
-    let tokens: Vec<&str> = lower
-        .split(|c: char| !c.is_alphanumeric() && c != '_' && c != '-')
-        .filter(|t| t.len() >= 2)
-        .collect();
+    let occs = analyze_token_roles(&lower);
 
     let mut engine_context = String::new();
     if let Some(p) = profile {
@@ -850,28 +991,67 @@ pub fn classify_domains(
         .collect();
 
     let allow_video_pack = has_explicit_video_creation_intent(transcript);
+    let is_port_optimization = (lower.contains("pc port")
+        || lower.contains("port to pc")
+        || lower.contains("xbox")
+        || lower.contains("recompile"))
+        && (lower.contains("fps") || lower.contains("optimiz") || lower.contains("rust"));
 
     let mut scored: Vec<(&'static DomainPack, u32)> = DOMAIN_PACKS
         .iter()
         .map(|pack| {
+            if pack.id == "general_adaptive" {
+                return (pack, 0);
+            }
             if pack.id == "video_production" && !allow_video_pack {
                 return (pack, 0);
             }
             let mut score: u32 = 0;
             for &trigger in pack.trigger_terms {
                 if trigger.contains(' ') {
-                    if contains_word_boundary(&lower, trigger) {
-                        score += 20;
+                    if let Some(pos) = find_word_boundary_pos(&lower, trigger) {
+                        let role = occs
+                            .iter()
+                            .filter(|o| o.byte_start >= pos && o.byte_start <= pos + trigger.len())
+                            .map(|o| o.role)
+                            .next()
+                            .unwrap_or(TokenRole::Neutral);
+                        score += match role {
+                            TokenRole::Deliverable => 34,
+                            TokenRole::Neutral => 20,
+                            TokenRole::Context => 6,
+                        };
                     }
-                } else if trigger.len() <= 4 {
-                    if tokens.iter().any(|&t| t == trigger) {
-                        score += 14;
+                } else {
+                    let best_role = occs
+                        .iter()
+                        .filter(|o| {
+                            if trigger.len() <= 4 {
+                                o.word == trigger
+                            } else {
+                                o.word == trigger || is_clean_inflection(o.word, trigger)
+                            }
+                        })
+                        .map(|o| o.role)
+                        .min_by_key(|r| match r {
+                            TokenRole::Deliverable => 0u8,
+                            TokenRole::Neutral => 1u8,
+                            TokenRole::Context => 2u8,
+                        });
+                    if let Some(role) = best_role {
+                        let mut pts = match role {
+                            TokenRole::Deliverable => 28,
+                            TokenRole::Neutral => 14,
+                            TokenRole::Context => 4,
+                        };
+                        if pack.id == "game_combat"
+                            && trigger == "game"
+                            && is_port_optimization
+                        {
+                            pts = 2;
+                        }
+                        score += pts;
                     }
-                } else if tokens
-                    .iter()
-                    .any(|&t| t == trigger || is_clean_inflection(t, trigger))
-                {
-                    score += 14;
                 }
 
                 if !engine_context.is_empty() {
@@ -897,21 +1077,53 @@ pub fn classify_domains(
 
     scored.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.id.cmp(b.0.id)));
 
+    let top_score = scored.first().map(|(_, s)| *s).unwrap_or(0);
+    if top_score < MIN_DOMAIN_CONFIDENCE {
+        let general = DOMAIN_PACKS
+            .iter()
+            .find(|d| d.id == "general_adaptive")
+            .unwrap_or(&DOMAIN_PACKS[0]);
+        return vec![(general, 10)];
+    }
+
     let mut picked: Vec<(&'static DomainPack, u32)> = scored
         .into_iter()
-        .filter(|(_, s)| *s > 0)
+        .filter(|(_, s)| *s >= 10)
         .take(2)
         .collect();
 
     if picked.is_empty() {
-        let fallback = DOMAIN_PACKS
+        let general = DOMAIN_PACKS
             .iter()
-            .find(|d| d.id == "engine_systems")
+            .find(|d| d.id == "general_adaptive")
             .unwrap_or(&DOMAIN_PACKS[0]);
-        picked.push((fallback, 1));
+        picked.push((general, 10));
     }
 
     picked
+}
+
+fn find_word_boundary_pos(haystack_lower: &str, needle: &str) -> Option<usize> {
+    let mut start = 0usize;
+    while let Some(rel) = haystack_lower[start..].find(needle) {
+        let abs = start + rel;
+        let end = abs + needle.len();
+        let left_ok = abs == 0
+            || !haystack_lower[..abs]
+                .chars()
+                .next_back()
+                .is_some_and(|c| c.is_alphanumeric());
+        let right_ok = end == haystack_lower.len()
+            || !haystack_lower[end..]
+                .chars()
+                .next()
+                .is_some_and(|c| c.is_alphanumeric());
+        if left_ok && right_ok {
+            return Some(abs);
+        }
+        start = abs + needle.len().max(1);
+    }
+    None
 }
 
 #[cfg(test)]
@@ -961,5 +1173,36 @@ mod tests {
         let domains = classify_domains(prompt, None);
         assert_eq!(domains[0].0.id, "presentations_docs");
         assert!(domains.iter().all(|(d, _)| d.id != "video_production"));
+    }
+
+    #[test]
+    fn passes_cross_domain_trap_prompt_regression_suite() {
+        let t1 = "I am in a play for my school, I need to perform a presentation, I have record videos and I have transcripts in clipchamp microsoft";
+        assert_eq!(classify_domains(t1, None)[0].0.id, "presentations_docs");
+
+        let t2 = "Optimize the rust code for our xbox game pc port to run 60 fps native";
+        let d2 = classify_domains(t2, None);
+        assert_ne!(d2[0].0.id, "game_combat");
+        assert_ne!(d2[0].0.id, "video_production");
+
+        let t3 = "Design a website landing page to showcase my 3D animation studio and video reels";
+        assert_eq!(classify_domains(t3, None)[0].0.id, "web_design");
+
+        let t4 = "Write an essay about how multiplayer game engines handle lag";
+        assert_eq!(classify_domains(t4, None)[0].0.id, "presentations_docs");
+
+        let t5 = "Fix a crash bug in my video player component when scrubbing";
+        let d5 = classify_domains(t5, None);
+        assert!(d5[0].0.id == "debug_perf" || d5[0].0.id == "ui_app");
+        assert!(d5.iter().all(|(p, _)| p.id != "video_production"));
+
+        let t6 = "Plan a 4-week half-marathon training schedule with recovery days";
+        assert_eq!(classify_domains(t6, None)[0].0.id, "general_adaptive");
+
+        let t7 = "Create a 15s 3D CGI neon cyberpunk trailer video with slow dolly-in";
+        assert_eq!(classify_domains(t7, None)[0].0.id, "video_production");
+
+        let t8 = "Build a responsive melee combat system with parrying and hitstop for my game";
+        assert_eq!(classify_domains(t8, None)[0].0.id, "game_combat");
     }
 }

@@ -13,7 +13,22 @@ import {
 } from "lucide-react";
 
 import { api, copyToClipboard } from "../api";
-import type { PromptBlock, SynthesizeResult } from "../types";
+import type { PromptBlock, QualityPillar, SynthesizeResult } from "../types";
+
+const DOMAIN_SWITCH_OPTIONS: { id: string; name: string }[] = [
+  { id: "general_adaptive", name: "General & Cross-Domain Prompting" },
+  { id: "presentations_docs", name: "Presentations, Slide Decks & Documents" },
+  { id: "web_design", name: "Web Design, Design Systems & Frontend UI" },
+  { id: "game_combat", name: "Game Design & Combat Systems" },
+  { id: "graphics_shaders", name: "3D Graphics, Shaders & Rendering" },
+  { id: "engine_systems", name: "Systems & Engine Architecture" },
+  { id: "netcode_multiplayer", name: "Multiplayer, Netcode & Replication" },
+  { id: "ui_app", name: "Application, Web & Desktop UI Engineering" },
+  { id: "debug_perf", name: "Debugging, Profiling & Reliability" },
+  { id: "audio_dsp", name: "Audio Engineering, Foley & Spatial DSP" },
+  { id: "search_data", name: "Search, Indexing & Data Pipelines" },
+  { id: "video_production", name: "Video Production, Animation & Cinematography" },
+];
 
 interface PromptOutputProps {
   result: SynthesizeResult;
@@ -24,6 +39,9 @@ interface PromptOutputProps {
   onExcludeKeyword: (kw: string) => void;
   onRestoreExcludedKeyword: (kw: string) => void;
   onRefine: (instruction: string) => void;
+  onSwitchDomain?: (domainId: string) => void;
+  onOpenRoadmapQuestion?: (pillar: QualityPillar) => void;
+  openSuggestionsCount?: number;
   onFeedback?: (worked: boolean) => void;
   onPublishToHub?: () => Promise<void>;
 }
@@ -99,6 +117,9 @@ export const PromptOutput: React.FC<PromptOutputProps> = ({
   onExcludeKeyword,
   onRestoreExcludedKeyword,
   onRefine,
+  onSwitchDomain,
+  onOpenRoadmapQuestion,
+  openSuggestionsCount = 0,
   onFeedback,
   onPublishToHub,
 }) => {
@@ -228,9 +249,33 @@ export const PromptOutput: React.FC<PromptOutputProps> = ({
         <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[var(--line)] px-5 py-4">
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] tracking-[0.08em] uppercase">
-              <span className="border border-[var(--line-strong)] px-2 py-0.5 text-[#EBEBEB]">
-                {result.intent.detected_domain}
-              </span>
+              {onSwitchDomain ? (
+                <select
+                  aria-label="Override detected prompt domain"
+                  title="Wrong domain? Switch and re-forge immediately"
+                  disabled={isSynthesizing}
+                  value={
+                    DOMAIN_SWITCH_OPTIONS.find(
+                      (opt) =>
+                        opt.name.toLowerCase() ===
+                          result.intent.detected_domain.toLowerCase() ||
+                        opt.id === result.intent.detected_domain.toLowerCase()
+                    )?.id ?? "general_adaptive"
+                  }
+                  onChange={(e) => onSwitchDomain(e.target.value)}
+                  className="border border-[var(--line-strong)] bg-[#0A0A0A] px-2 py-0.5 font-mono text-[11px] text-[#EBEBEB] uppercase outline-none hover:border-[#EBEBEB] focus:border-[#EBEBEB]"
+                >
+                  {DOMAIN_SWITCH_OPTIONS.map((opt) => (
+                    <option key={opt.id} value={opt.id} className="bg-[#0A0A0A]">
+                      {opt.name}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <span className="border border-[var(--line-strong)] px-2 py-0.5 text-[#EBEBEB]">
+                  {result.intent.detected_domain}
+                </span>
+              )}
               {result.intent.sub_domain && (
                 <span className="text-[var(--ink-2)]">
                   / {result.intent.sub_domain}
@@ -257,15 +302,36 @@ export const PromptOutput: React.FC<PromptOutputProps> = ({
           </div>
         </div>
 
-        {/* Specification Completeness Rubric & 1-Click Missing Slots */}
+        {/* 6-Pillar 100% Prompt Quality Scale & Interactive Roadmap */}
         {result.completeness && (
-          <div className="border-b border-[var(--line)] bg-[#0A0A0A]/55 px-5 py-2.5">
+          <div className="space-y-3 border-b border-[var(--line)] bg-[#0A0A0A]/55 px-5 py-3.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2 font-mono text-[10px] tracking-[0.12em] uppercase">
-                <span className="text-[var(--ink-2)]">SPEC COMPLETENESS:</span>
-                <span className="border border-[var(--line-strong)] bg-[#161616] px-2 py-0.5 tabular-nums text-[#EBEBEB]">
+              <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] tracking-[0.12em] uppercase">
+                <span className="text-[var(--ink-2)]">PROMPT QUALITY SCALE:</span>
+                <span
+                  className={`border px-2 py-0.5 tabular-nums font-medium ${
+                    result.completeness.score >= 100
+                      ? "border-[#EBEBEB] bg-[#EBEBEB] text-[#0A0A0A]"
+                      : "border-[var(--line-strong)] bg-[#161616] text-[#EBEBEB]"
+                  }`}
+                >
                   {result.completeness.score}%
                 </span>
+                {result.completeness.tier_label && (
+                  <span className="border border-[var(--line)] bg-[#161616] px-2 py-0.5 text-[#EBEBEB]">
+                    {result.completeness.tier_label}
+                  </span>
+                )}
+                {result.completeness.pillars && result.completeness.pillars.length > 0 && (
+                  <span className="tabular-nums text-[var(--ink-3)]">
+                    ROADS {result.completeness.pillars.filter((p) => p.passed).length}/
+                    {result.completeness.pillars.length}
+                    {typeof result.completeness.questions_total === "number" &&
+                    result.completeness.questions_total > 0
+                      ? ` · QUESTIONS ${result.completeness.questions_visited ?? 0}/${result.completeness.questions_total}`
+                      : ""}
+                  </span>
+                )}
                 <span className="border border-[var(--line)] bg-[#0A0A0A] px-2 py-0.5 text-[var(--ink-3)]">
                   AUTO-SYNCED TO HUB
                 </span>
@@ -275,7 +341,73 @@ export const PromptOutput: React.FC<PromptOutputProps> = ({
                   </span>
                 )}
               </div>
-              {result.completeness.missing_slots.length > 0 && (
+              {openSuggestionsCount > 0 && (
+                <span className="font-mono text-[10px] tracking-[0.1em] text-[var(--ink-2)] uppercase">
+                  {openSuggestionsCount} POPUP{openSuggestionsCount === 1 ? "" : "S"} REMAINING FOR 100%
+                </span>
+              )}
+            </div>
+
+            {/* Quality Scale Bar */}
+            <div className="space-y-1">
+              <div className="h-1.5 w-full border border-[var(--line)] bg-[#161616]">
+                <div
+                  className="h-full bg-[#EBEBEB] transition-all duration-300"
+                  style={{ width: `${Math.min(100, Math.max(5, result.completeness.score))}%` }}
+                />
+              </div>
+              <div className="flex justify-between font-mono text-[9px] tracking-[0.1em] text-[var(--ink-3)] uppercase">
+                <span>0% ROUGH</span>
+                <span>40% DEVELOPING</span>
+                <span>65% READY</span>
+                <span>85% EXPERT</span>
+                <span>100% PERFECT</span>
+              </div>
+            </div>
+
+            {/* 6-Pillar Interactive Checklist Roadmap */}
+            {result.completeness.pillars && result.completeness.pillars.length > 0 ? (
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                {result.completeness.pillars.map((pillar) => (
+                  <button
+                    key={pillar.id}
+                    type="button"
+                    disabled={isSynthesizing || pillar.passed}
+                    onClick={() => {
+                      if (pillar.passed) return;
+                      if (onOpenRoadmapQuestion) {
+                        onOpenRoadmapQuestion(pillar);
+                      } else if (pillar.quick_fill) {
+                        onRefine(pillar.quick_fill);
+                      }
+                    }}
+                    title={
+                      pillar.passed
+                        ? pillar.detail
+                        : `${pillar.detail} — Click to answer & raise score`
+                    }
+                    className={`flex flex-col items-start gap-1 border p-2.5 text-left transition-colors ${
+                      pillar.passed
+                        ? "border-[var(--line)] bg-[#161616]/50 text-[var(--ink-2)]"
+                        : "cursor-pointer border-[var(--line-strong)] bg-[#161616] text-[#EBEBEB] hover:border-[#EBEBEB]"
+                    }`}
+                  >
+                    <div className="flex w-full items-center justify-between gap-2 font-mono text-[10px] tracking-[0.08em] uppercase">
+                      <span className="truncate font-medium">
+                        {pillar.passed ? "[✓]" : "[○]"} {pillar.index} {pillar.label}
+                      </span>
+                      <span className="shrink-0 tabular-nums text-[var(--ink-3)]">
+                        {pillar.points}/{pillar.max_points}
+                      </span>
+                    </div>
+                    <span className="line-clamp-2 text-[10.5px] leading-snug text-[var(--ink-3)]">
+                      {pillar.detail}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            ) : (
+              result.completeness.missing_slots.length > 0 && (
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span className="font-mono text-[9.5px] tracking-[0.1em] text-[var(--ink-3)] uppercase">
                     MISSING SLOTS:
@@ -293,8 +425,8 @@ export const PromptOutput: React.FC<PromptOutputProps> = ({
                     </button>
                   ))}
                 </div>
-              )}
-            </div>
+              )
+            )}
           </div>
         )}
 

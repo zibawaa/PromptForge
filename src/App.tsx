@@ -37,6 +37,7 @@ import type {
   PrecisionSpan,
   PromptSuggestion,
   PstackSkill,
+  QualityPillar,
   SpeechRepairItem,
   StudioRecipe,
   SynthesizeRequest,
@@ -200,6 +201,9 @@ export function App() {
   const [enableWebResearch, setEnableWebResearch] = useState(true);
   const [extraKeywords, setExtraKeywords] = useState<string[]>([]);
   const [excludedKeywords, setExcludedKeywords] = useState<string[]>([]);
+  const [domainOverride, setDomainOverride] = useState<string | null>(null);
+  const [focusedRoadmapSuggestion, setFocusedRoadmapSuggestion] =
+    useState<PromptSuggestion | null>(null);
 
   const [profiles, setProfiles] = useState<EngineProfile[]>([]);
   const [isScanning, setIsScanning] = useState(false);
@@ -391,6 +395,9 @@ export function App() {
       nextExcluded?: string[];
       complexityOverrideNext?: number | null;
       refinementInstruction?: string;
+      nextAcceptedIds?: string[];
+      nextDismissedIds?: string[];
+      domainOverrideNext?: string | null;
     }) => {
       const cleaned = (opts?.transcriptOverride ?? transcript).trim();
       if (!cleaned) {
@@ -424,6 +431,10 @@ export function App() {
         videoBriefOpen || targetMode === "video_production";
       const includeWebBrief =
         !includeVideoBrief && (webBriefOpen || targetMode === "web_design");
+      const effectiveDomainOverride =
+        opts?.domainOverrideNext !== undefined
+          ? opts.domainOverrideNext
+          : domainOverride;
       const req: SynthesizeRequest = {
         transcript: cleaned,
         complexity_override:
@@ -447,6 +458,11 @@ export function App() {
             ? gameBrief
             : null,
         web_brief: includeWebBrief ? webBrief : null,
+        domain_override: effectiveDomainOverride,
+        accepted_suggestion_ids:
+          opts?.nextAcceptedIds ?? acceptedSuggestionIds,
+        dismissed_suggestion_ids:
+          opts?.nextDismissedIds ?? dismissedSuggestionIds,
       };
 
       try {
@@ -476,6 +492,9 @@ export function App() {
       gameBriefOpen,
       webBrief,
       webBriefOpen,
+      domainOverride,
+      acceptedSuggestionIds,
+      dismissedSuggestionIds,
       lastTranscribedDraft,
     ]
   );
@@ -877,7 +896,10 @@ export function App() {
     }
   };
 
-  const handleAcceptSuggestion = (suggestion: PromptSuggestion) => {
+  const handleAcceptSuggestion = (
+    suggestion: PromptSuggestion,
+    customAnswer?: string
+  ) => {
     if (suggestion.category === "video") {
       setVideoBriefDismissed(false);
       setVideoBriefOpen(true);
@@ -886,19 +908,23 @@ export function App() {
       setGameBriefDismissed(false);
       setGameBriefOpen(true);
     }
-    setAcceptedSuggestionIds((prev) =>
-      prev.includes(suggestion.id) ? prev : [...prev, suggestion.id]
-    );
+    const nextAcceptedIds = acceptedSuggestionIds.includes(suggestion.id)
+      ? acceptedSuggestionIds
+      : [...acceptedSuggestionIds, suggestion.id];
+    setAcceptedSuggestionIds(nextAcceptedIds);
     void api.recordSuggestionFeedback(
       suggestion.term,
       result?.intent.detected_domain ?? "general",
       true
     );
+
+    const customTrim = customAnswer?.trim() ?? "";
+    const kwToAdd = customTrim || suggestion.inject_keyword;
     const nextExtra = extraKeywords.some(
-      (k) => k.toLowerCase() === suggestion.inject_keyword.toLowerCase()
+      (k) => k.toLowerCase() === kwToAdd.toLowerCase()
     )
       ? extraKeywords
-      : [...extraKeywords, suggestion.inject_keyword];
+      : [...extraKeywords, kwToAdd];
     const nextExcluded = excludedKeywords.filter(
       (k) => k.toLowerCase() !== suggestion.inject_keyword.toLowerCase()
     );
@@ -907,41 +933,98 @@ export function App() {
 
     const currentTranscript = transcript.trim();
     const lowerTranscript = currentTranscript.toLowerCase();
+    const clause = customTrim
+      ? `${suggestion.term}: ${customTrim}`
+      : suggestion.inject_clause.trim();
     const shortTerm = suggestion.term.split("(")[0].trim().toLowerCase();
-    const clause = suggestion.inject_clause.trim();
     const lowerClause = clause.toLowerCase();
     let nextTranscript = transcript;
-    if (
-      currentTranscript &&
-      clause &&
-      (!shortTerm || !lowerTranscript.includes(shortTerm)) &&
-      !lowerTranscript.includes(lowerClause)
-    ) {
-      nextTranscript = `${currentTranscript} with ${clause}`;
-      setTranscript(nextTranscript);
+    if (currentTranscript && clause) {
+      if (customTrim) {
+        if (!lowerTranscript.includes(customTrim.toLowerCase())) {
+          nextTranscript = `${currentTranscript} (${clause})`;
+          setTranscript(nextTranscript);
+        }
+      } else if (
+        (!shortTerm || !lowerTranscript.includes(shortTerm)) &&
+        !lowerTranscript.includes(lowerClause)
+      ) {
+        nextTranscript = `${currentTranscript} with ${clause}`;
+        setTranscript(nextTranscript);
+      }
     }
 
     setSuggestions((prev) => prev.filter((s) => s.id !== suggestion.id));
+    if (focusedRoadmapSuggestion?.id === suggestion.id) {
+      setFocusedRoadmapSuggestion(null);
+    }
 
     if (result) {
       void runSynthesize({
         transcriptOverride: nextTranscript.trim() ? nextTranscript : undefined,
         nextExtra,
         nextExcluded,
+        nextAcceptedIds,
       });
     }
   };
 
   const handleDismissSuggestion = (suggestion: PromptSuggestion) => {
-    setDismissedSuggestionIds((prev) =>
-      prev.includes(suggestion.id) ? prev : [...prev, suggestion.id]
-    );
+    const nextDismissedIds = dismissedSuggestionIds.includes(suggestion.id)
+      ? dismissedSuggestionIds
+      : [...dismissedSuggestionIds, suggestion.id];
+    setDismissedSuggestionIds(nextDismissedIds);
     setSuggestions((prev) => prev.filter((s) => s.id !== suggestion.id));
+    if (focusedRoadmapSuggestion?.id === suggestion.id) {
+      setFocusedRoadmapSuggestion(null);
+    }
     void api.recordSuggestionFeedback(
       suggestion.term,
       result?.intent.detected_domain ?? "general",
       false
     );
+    if (result) {
+      void runSynthesize({ nextDismissedIds });
+    }
+  };
+
+  const handleSwitchDomain = (nextDomainId: string) => {
+    setDomainOverride(nextDomainId);
+    void api.recordSuggestionFeedback(
+      `domain:${nextDomainId}`,
+      nextDomainId,
+      true
+    );
+    void runSynthesize({ domainOverrideNext: nextDomainId });
+  };
+
+  const handleOpenRoadmapQuestion = (pillar: QualityPillar) => {
+    const matched =
+      (pillar.suggestion_id
+        ? suggestions.find((s) => s.id === pillar.suggestion_id)
+        : undefined) ??
+      suggestions.find((s) => s.roadmap_pillar === pillar.id) ??
+      (pillar.id === "clarifications" ? suggestions[0] : undefined);
+
+    if (matched) {
+      setFocusedRoadmapSuggestion(matched);
+      return;
+    }
+
+    setFocusedRoadmapSuggestion({
+      id: pillar.suggestion_id ?? pillar.id,
+      term: pillar.label,
+      question: pillar.detail,
+      why_suggested:
+        "Answering this completes a core pillar on the 100% Prompt Quality Roadmap.",
+      category: "roadmap",
+      inject_keyword: pillar.label,
+      inject_clause: pillar.quick_fill,
+      quick_options: pillar.quick_fill ? [pillar.quick_fill] : [],
+      allow_custom_answer: true,
+      answer_placeholder: `Type details for ${pillar.label}...`,
+      roadmap_pillar: pillar.id,
+    });
   };
 
   const handleDeleteHistory = async (id: string) => {
@@ -1215,6 +1298,8 @@ export function App() {
                           setVoiceCmdActions([]);
                           setAcceptedSuggestionIds([]);
                           setDismissedSuggestionIds([]);
+                          setDomainOverride(null);
+                          setFocusedRoadmapSuggestion(null);
                           setVideoBriefDismissed(false);
                           setVideoBriefOpen(false);
                           setVideoBriefManualOpen(false);
@@ -1579,6 +1664,11 @@ export function App() {
                 suggestions={suggestions}
                 onAccept={handleAcceptSuggestion}
                 onDismiss={handleDismissSuggestion}
+                focusedSuggestion={focusedRoadmapSuggestion}
+                onCloseFocused={() => setFocusedRoadmapSuggestion(null)}
+                visitedCount={
+                  acceptedSuggestionIds.length + dismissedSuggestionIds.length
+                }
               />
 
               {/* Razor-Thin Pipeline Progress */}
@@ -1614,6 +1704,9 @@ export function App() {
                   onRefine={(instruction) =>
                     void runSynthesize({ refinementInstruction: instruction })
                   }
+                  onSwitchDomain={handleSwitchDomain}
+                  onOpenRoadmapQuestion={handleOpenRoadmapQuestion}
+                  openSuggestionsCount={suggestions.length}
                   onFeedback={(worked) => {
                     void api.recordPromptFeedback(
                       worked,

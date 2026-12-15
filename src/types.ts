@@ -147,6 +147,10 @@ export interface PromptSuggestion {
   category: string;
   inject_keyword: string;
   inject_clause: string;
+  quick_options?: string[];
+  allow_custom_answer?: boolean;
+  answer_placeholder?: string;
+  roadmap_pillar?: string;
 }
 
 export interface LiveTranscriptEvent {
@@ -215,6 +219,9 @@ export interface SynthesizeRequest {
   target_ai?: TargetAi | string;
   game_brief?: GameBrief | null;
   web_brief?: WebBrief | null;
+  domain_override?: string | null;
+  accepted_suggestion_ids?: string[];
+  dismissed_suggestion_ids?: string[];
 }
 
 export interface PromptBlock {
@@ -406,10 +413,26 @@ export interface MissingSlot {
   quick_fill: string;
 }
 
+export interface QualityPillar {
+  id: string;
+  index: string;
+  label: string;
+  points: number;
+  max_points: number;
+  passed: boolean;
+  detail: string;
+  suggestion_id: string | null;
+  quick_fill: string;
+}
+
 export interface CompletenessReport {
   score: number;
+  tier_label?: string;
   present_slots: string[];
   missing_slots: MissingSlot[];
+  pillars?: QualityPillar[];
+  questions_visited?: number;
+  questions_total?: number;
 }
 
 export interface RecommendedGitHubSkill {

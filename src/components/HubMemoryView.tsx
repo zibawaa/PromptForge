@@ -334,6 +334,7 @@ export const HubMemoryView: React.FC<HubMemoryViewProps> = ({
                     className="border border-[var(--line)] bg-[#0A0A0A] px-2.5 py-1.5 font-mono text-xs text-[#EBEBEB] outline-none"
                   >
                     <option value="ALL">ALL DOMAINS</option>
+                    <option value="General & Cross-Domain Prompting">General &amp; Cross-Domain</option>
                     <option value="Game Design & Combat Systems">Game Design &amp; Combat Systems</option>
                     <option value="3D Graphics, Shaders & Rendering">3D Graphics, Shaders &amp; Rendering</option>
                     <option value="Systems & Engine Architecture">Systems &amp; Engine Architecture</option>
