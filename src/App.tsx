@@ -22,10 +22,15 @@ import {
   GameBriefBuilder,
   DEFAULT_GAME_BRIEF,
 } from "./components/GameBriefBuilder";
+import {
+  WebBriefBuilder,
+  DEFAULT_WEB_BRIEF,
+} from "./components/WebBriefBuilder";
 import type {
   AppSettings,
   EngineProfile,
   GameBrief,
+  WebBrief,
   HubPrompt,
   PipelineProgress,
   PrecisionReport,
@@ -100,6 +105,12 @@ function hasExplicitGameMakingIntent(text: string): boolean {
   );
 }
 
+function hasExplicitWebDesignIntent(text: string): boolean {
+  return /\b(website|web design|landing page|webpage|homepage|portfolio site|saas page|hero section|pricing page|storefront|web ui|design system|navbar|footer)\b/i.test(
+    text
+  );
+}
+
 export function App() {
   const [nav, setNav] = useState<NavSection>("studio");
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
@@ -152,6 +163,10 @@ export function App() {
   const [gameBriefOpen, setGameBriefOpen] = useState(false);
   const [gameBriefManualOpen, setGameBriefManualOpen] = useState(false);
   const [gameBriefDismissed, setGameBriefDismissed] = useState(false);
+  const [webBrief, setWebBrief] = useState<WebBrief>(DEFAULT_WEB_BRIEF);
+  const [webBriefOpen, setWebBriefOpen] = useState(false);
+  const [webBriefManualOpen, setWebBriefManualOpen] = useState(false);
+  const [webBriefDismissed, setWebBriefDismissed] = useState(false);
   const [activeProfileId, setActiveProfileId] = useState<string | null>(null);
   const [enableWebResearch, setEnableWebResearch] = useState(true);
   const [extraKeywords, setExtraKeywords] = useState<string[]>([]);
@@ -378,6 +393,8 @@ export function App() {
 
       const includeVideoBrief =
         videoBriefOpen || targetMode === "video_production";
+      const includeWebBrief =
+        !includeVideoBrief && (webBriefOpen || targetMode === "web_design");
       const req: SynthesizeRequest = {
         transcript: cleaned,
         complexity_override:
@@ -396,7 +413,11 @@ export function App() {
           opts?.refinementInstruction && result ? result.master_prompt : null,
         video_brief: includeVideoBrief ? videoBrief : null,
         target_ai: targetAi,
-        game_brief: !includeVideoBrief && gameBriefOpen ? gameBrief : null,
+        game_brief:
+          !includeVideoBrief && !includeWebBrief && gameBriefOpen
+            ? gameBrief
+            : null,
+        web_brief: includeWebBrief ? webBrief : null,
       };
 
       try {
@@ -424,6 +445,8 @@ export function App() {
       targetAi,
       gameBrief,
       gameBriefOpen,
+      webBrief,
+      webBriefOpen,
       lastTranscribedDraft,
     ]
   );
@@ -658,14 +681,22 @@ export function App() {
         combined
       );
     const hasGameIntent = hasExplicitGameMakingIntent(combined);
+    const hasWebIntent = hasExplicitWebDesignIntent(combined);
     if (!combined) {
       setVideoBriefDismissed(false);
       setGameBriefDismissed(false);
       setGameBriefManualOpen(false);
       setGameBriefOpen(false);
+      setWebBriefDismissed(false);
+      setWebBriefManualOpen(false);
+      setWebBriefOpen(false);
     }
     if (targetMode === "video_production") {
       setVideoBriefOpen(true);
+      return;
+    }
+    if (targetMode === "web_design") {
+      setWebBriefOpen(true);
       return;
     }
     if (hasVideoIntent && !videoBriefDismissed) {
@@ -677,6 +708,11 @@ export function App() {
     } else if (!hasGameIntent && !gameBriefManualOpen && gameBriefOpen) {
       setGameBriefOpen(false);
     }
+    if (!hasVideoIntent && !hasGameIntent && hasWebIntent && !webBriefDismissed) {
+      setWebBriefOpen(true);
+    } else if (!hasWebIntent && !webBriefManualOpen && webBriefOpen) {
+      setWebBriefOpen(false);
+    }
   }, [
     transcript,
     liveInterimText,
@@ -685,6 +721,9 @@ export function App() {
     gameBriefDismissed,
     gameBriefManualOpen,
     gameBriefOpen,
+    webBriefDismissed,
+    webBriefManualOpen,
+    webBriefOpen,
   ]);
 
   const handleDownloadWhisper = useCallback(
@@ -1126,6 +1165,10 @@ export function App() {
                           setVideoBriefDismissed(false);
                           setGameBriefDismissed(false);
                           setGameBriefOpen(false);
+                          setGameBriefManualOpen(false);
+                          setWebBriefDismissed(false);
+                          setWebBriefOpen(false);
+                          setWebBriefManualOpen(false);
                           if (targetMode !== "video_production") {
                             setVideoBriefOpen(false);
                           }
@@ -1298,6 +1341,9 @@ export function App() {
                       <option value="creative_visual" className="bg-[#0A0A0A]">
                         MODE: GAME FEEL
                       </option>
+                      <option value="web_design" className="bg-[#0A0A0A]">
+                        MODE: WEB DESIGN
+                      </option>
                       <option value="video_production" className="bg-[#0A0A0A]">
                         MODE: VIDEO DIRECTOR
                       </option>
@@ -1371,6 +1417,28 @@ export function App() {
                     >
                       GAME BRIEF
                     </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (webBriefOpen) {
+                          setWebBriefOpen(false);
+                          setWebBriefManualOpen(false);
+                          setWebBriefDismissed(true);
+                        } else {
+                          setWebBriefDismissed(false);
+                          setWebBriefManualOpen(true);
+                          setWebBriefOpen(true);
+                        }
+                      }}
+                      className={`border px-2.5 py-1.5 font-mono text-[10px] tracking-[0.08em] uppercase transition-colors ${
+                        webBriefOpen || targetMode === "web_design"
+                          ? "border-[#EBEBEB] bg-[#EBEBEB] font-medium text-[#0A0A0A]"
+                          : "border-[var(--line)] bg-[#0A0A0A] text-[var(--ink-2)] hover:border-[var(--line-strong)] hover:text-[#EBEBEB]"
+                      }`}
+                    >
+                      WEB BRIEF
+                    </button>
                   </div>
 
                   <button
@@ -1421,6 +1489,26 @@ export function App() {
                       setGameBriefOpen(false);
                       setGameBriefManualOpen(false);
                       setGameBriefDismissed(true);
+                    }}
+                  />
+                )}
+
+              {!(videoBriefOpen || targetMode === "video_production") &&
+                (webBriefOpen || targetMode === "web_design") && (
+                  <WebBriefBuilder
+                    value={webBrief}
+                    autoDetected={
+                      targetMode !== "web_design" && !webBriefManualOpen
+                    }
+                    onChange={setWebBrief}
+                    onReset={() => setWebBrief(DEFAULT_WEB_BRIEF)}
+                    onCollapse={() => {
+                      setWebBriefOpen(false);
+                      setWebBriefManualOpen(false);
+                      setWebBriefDismissed(true);
+                      if (targetMode === "web_design") {
+                        setTargetMode("coding_agent");
+                      }
                     }}
                   />
                 )}

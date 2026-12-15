@@ -207,6 +207,33 @@ const VIDEO_PRODUCTION_RULES: &[WordingRule] = &[
         reason: "Structures storyboards into actionable production beats",
         keywords: &["timecoded storyboard", "shot framing", "match cut", "visual beat sheet"],
     },
+];
+
+const WEB_DESIGN_RULES: &[WordingRule] = &[
+    WordingRule {
+        casual_patterns: &["modern website", "nice website", "clean website", "cool website", "good design"],
+        upgraded_phrase: "editorial typography-led layout using strict semantic CSS custom property design tokens, intentional whitespace cadence, and crisp hairline borders instead of generic gradient card clutter",
+        reason: "Eliminates generic AI-slop templates and locks cohesive design-system craft",
+        keywords: &["semantic design tokens", "editorial hierarchy", "whitespace cadence", "anti-AI-slop restraint"],
+    },
+    WordingRule {
+        casual_patterns: &["mobile friendly", "works on phone", "mobile support"],
+        upgraded_phrase: "fluid CSS Grid & Flexbox responsive layout validated from 320px mobile to 1440px+ desktop viewports at 200% browser zoom with zero horizontal overflow",
+        reason: "Replaces vague mobile requests with testable responsive viewport invariants",
+        keywords: &["320px-1440px responsive grid", "zero horizontal overflow", "fluid container queries", "200% zoom legibility"],
+    },
+    WordingRule {
+        casual_patterns: &["dark mode", "sleek theme"],
+        upgraded_phrase: "high-contrast monochrome or restrained 3-role surface palette meeting WCAG 2.1 AA contrast ratios (>= 4.5:1 body, >= 3:1 UI chrome)",
+        reason: "Grounds visual theme requests in explicit surface roles and contrast ratios",
+        keywords: &["WCAG AA contrast", "semantic surface hierarchy", "high-contrast palette"],
+    },
+    WordingRule {
+        casual_patterns: &["nice animations", "smooth transitions", "micro interactions"],
+        upgraded_phrase: "GPU-composited transform/opacity state transitions paired with `@media (prefers-reduced-motion: reduce)` fallbacks and zero Cumulative Layout Shift",
+        reason: "Prevents janky layout-thrashing animations while preserving accessibility",
+        keywords: &["GPU-composited motion", "prefers-reduced-motion", "zero CLS"],
+    },
     WordingRule {
         casual_patterns: &["cinematic"],
         upgraded_phrase: "cinema-grade anamorphic lens framing (shallow depth-of-field, subtle halation, motivated key-to-fill contrast ratio, and steady camera trajectory)",
@@ -391,9 +418,9 @@ pub static DOMAIN_PACKS: &[DomainPack] = &[
         name: "Application, Web & Desktop UI Engineering",
         role_persona: "Staff Frontend & Desktop UX Architect",
         trigger_terms: &[
-            "ui", "ux", "frontend", "react", "tailwind", "tauri", "app", "website", "web",
-            "dashboard", "modal", "form", "table", "list", "scroll", "keyboard", "shortcut",
-            "accessibility", "api", "database", "auth", "hud", "menu", "inventory ui",
+            "ui", "ux", "tauri", "app", "dashboard", "modal", "form", "table", "list",
+            "scroll", "keyboard", "shortcut", "accessibility", "api", "database", "auth", "hud",
+            "menu", "inventory ui",
         ],
         wording_rules: UI_APP_RULES,
         core_keywords: &[
@@ -551,6 +578,41 @@ pub static DOMAIN_PACKS: &[DomainPack] = &[
             "Verify every storyboard shot states what happens visually, framing scale, and how it transitions into the next shot.",
         ],
     },
+    DomainPack {
+        id: "web_design",
+        name: "Web Design, Design Systems & Frontend UI",
+        role_persona: "Principal Web Designer & Frontend Design Systems Architect",
+        trigger_terms: &[
+            "website", "web design", "landing page", "webpage", "homepage", "portfolio site",
+            "saas page", "hero section", "pricing page", "storefront", "web ui", "design system",
+            "responsive", "typography", "tailwind", "navbar", "footer", "css", "grid layout",
+        ],
+        wording_rules: WEB_DESIGN_RULES,
+        core_keywords: &[
+            "semantic design tokens", "typographic hierarchy", "responsive grid (320px-1440px+)",
+            "WCAG 2.1 AA contrast", "zero Cumulative Layout Shift", "prefers-reduced-motion",
+            "keyboard Tab/Escape focus", "explicit empty/loading/error states",
+        ],
+        techniques: &[
+            "Define a strict semantic token palette (background, surface, border, primary/secondary ink) and typography scale before authoring components—avoiding generic gradients or stock AI card clutter.",
+            "Structure responsive Grid/Flex layouts seamlessly from 320px narrow mobile up to 1440px+ desktop viewports without horizontal scroll or clipped controls.",
+            "Enforce semantic HTML landmarks, visible keyboard focus rings, full Tab/Escape navigation, and explicit loading, empty, error, and long-copy states.",
+        ],
+        implicit_requirements: &[
+            "Cohesive visual system with restrained color roles and typographic rhythm",
+            "Zero Cumulative Layout Shift (CLS) on font/image load and GPU-composited hover/focus transitions",
+            "WCAG 2.1 AA contrast compliance and `@media (prefers-reduced-motion: reduce)` respect",
+        ],
+        anti_patterns: &[
+            "Shipping generic purple/rainbow SaaS hero tropes, decorative floating badges, or unreadable low-contrast muted copy",
+            "Hardcoding fixed pixel widths that overflow at 320px mobile or 200% zoom",
+            "Animating layout properties (`width`, `top`, `left`) or omitting keyboard/screen-reader semantics",
+        ],
+        verification_checks: &[
+            "Verify responsive layout integrity at 320px, 768px, and 1440px viewports plus 200% browser zoom with zero horizontal overflow.",
+            "Confirm keyboard-only Tab/Shift+Tab/Enter/Escape navigation, WCAG AA contrast, and production typecheck/bundle build with zero errors.",
+        ],
+    },
 ];
 
 pub fn classify_domains(
@@ -659,5 +721,11 @@ mod tests {
             None,
         );
         assert_eq!(vid[0].0.id, "video_production");
+
+        let web = classify_domains(
+            "Design a responsive landing page website with clean typography and pricing page",
+            None,
+        );
+        assert_eq!(web[0].0.id, "web_design");
     }
 }

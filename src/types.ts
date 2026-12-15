@@ -5,6 +5,7 @@ export type TargetMode =
   | "deep_spec"
   | "expert_general"
   | "creative_visual"
+  | "web_design"
   | "video_production";
 
 export type TargetAi =
@@ -164,6 +165,17 @@ export interface GameBrief {
   platform_perf: string;
 }
 
+export interface WebBrief {
+  site_type: string;
+  aesthetic_style: string;
+  color_system: string;
+  typography: string;
+  framework_stack: string;
+  sections_features: string[];
+  motion_polish: string;
+  responsive_a11y: string;
+}
+
 export interface StoryboardShot {
   timestamp: string;
   visual_action: string;
@@ -201,6 +213,7 @@ export interface SynthesizeRequest {
   video_brief?: VideoBrief | null;
   target_ai?: TargetAi | string;
   game_brief?: GameBrief | null;
+  web_brief?: WebBrief | null;
 }
 
 export interface PromptBlock {

@@ -161,6 +161,7 @@ pub fn format_blocks_for_target_ai(
                 let tag = match b.id.as_str() {
                     "role" => "role",
                     "game_context" => "game_context",
+                    "web_context" => "web_design_context",
                     "intent" => "objective",
                     "engine" => "codebase_context",
                     "techniques" => "technical_requirements",
@@ -183,6 +184,7 @@ pub fn format_blocks_for_target_ai(
             let mut out = Vec::new();
             let role = find_block_body(&blocks, "role");
             let game_ctx = find_block_body(&blocks, "game_context");
+            let web_ctx = find_block_body(&blocks, "web_context");
             let intent_body = find_block_body(&blocks, "intent");
             let engine_body = find_block_body(&blocks, "engine");
             let tech_body = find_block_body(&blocks, "techniques");
@@ -207,6 +209,15 @@ pub fn format_blocks_for_target_ai(
                     index: "02B".to_string(),
                     title: "GAME CONTEXT".to_string(),
                     content: format!("# Game Context\n<context>\n{g}\n</context>"),
+                    enabled: true,
+                });
+            }
+            if let Some(w) = web_ctx {
+                out.push(PromptBlock {
+                    id: "web_context".to_string(),
+                    index: "02C".to_string(),
+                    title: "WEB DESIGN BRIEF".to_string(),
+                    content: format!("# Web Design Brief\n<context>\n{w}\n</context>"),
                     enabled: true,
                 });
             }
@@ -297,6 +308,9 @@ pub fn format_blocks_for_target_ai(
             if let Some(g) = find_block_body(&blocks, "game_context") {
                 ctx_parts.push(g);
             }
+            if let Some(w) = find_block_body(&blocks, "web_context") {
+                ctx_parts.push(w);
+            }
             if let Some(e) = find_block_body(&blocks, "engine") {
                 ctx_parts.push(e);
             }
@@ -353,6 +367,9 @@ pub fn format_blocks_for_target_ai(
             let mut ctx_parts = Vec::new();
             if let Some(g) = find_block_body(&blocks, "game_context") {
                 ctx_parts.push(g);
+            }
+            if let Some(w) = find_block_body(&blocks, "web_context") {
+                ctx_parts.push(w);
             }
             if let Some(e) = find_block_body(&blocks, "engine") {
                 ctx_parts.push(e);
@@ -419,6 +436,9 @@ pub fn format_blocks_for_target_ai(
             let mut ctx_parts = Vec::new();
             if let Some(g) = find_block_body(&blocks, "game_context") {
                 ctx_parts.push(g);
+            }
+            if let Some(w) = find_block_body(&blocks, "web_context") {
+                ctx_parts.push(w);
             }
             if let Some(e) = find_block_body(&blocks, "engine") {
                 ctx_parts.push(e);

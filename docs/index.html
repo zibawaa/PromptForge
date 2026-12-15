@@ -760,7 +760,7 @@
           <div style="display: flex; align-items: center; gap: 8px">
             <span>
               SHA-256:
-              <span id="meta-sha" class="meta-val mono">6c93e069d1ef8e8f89f4e368be052311af0155122756b587c8e24b6e42f9a847</span>
+              <span id="meta-sha" class="meta-val mono">baade3634a3efe7e29ac00b06aff7e24b00119411f11114986ceb36605f85f49</span>
             </span>
             <button id="copy-sha-btn" type="button" class="copy-btn">
               COPY SHA-256
@@ -784,7 +784,7 @@
       <section id="video-director" class="section sheet">
         <div class="sheet-header">
           <span>01 // LIVE PROMPT SYNTHESIS PREVIEW</span>
-          <span>TARGET AI FORMATTING + GAME CONTEXT + VIDEO PROMPTS</span>
+          <span>TARGET AI FORMATTING + GAME + VIDEO + WEB DESIGN</span>
         </div>
 
         <div class="preview-tabs" role="tablist">
@@ -811,6 +811,14 @@
             role="tab"
           >
             03 GRAPHICS &amp; SHADERS
+          </button>
+          <button
+            type="button"
+            class="ptab"
+            data-preview="web"
+            role="tab"
+          >
+            04 WEB DESIGN &amp; UI
           </button>
         </div>
 
@@ -1238,6 +1246,109 @@ Stabilize Cascaded Shadow Maps (CSM) and add temporal multi-bounce Global Illumi
 
 ## Output Format & Verification
 Respond with GPU pass timeline, HLSL/WGSL snapping math, and RenderDoc validation steps.`,
+          },
+        },
+        web: {
+          spoken:
+            '"Build a clean developer landing page website that feels minimal, dark mode, works great on mobile and avoids generic AI gradient cards..."',
+          chips: [
+            "WEB DESIGN & UI",
+            "Swiss Editorial Monochrome",
+            "Semantic CSS Tokens",
+            "Space Grotesk + JetBrains Mono",
+            "320px-1440px+ Grid",
+            "WCAG 2.1 AA + Zero CLS",
+          ],
+          outputs: {
+            claude: `<role>
+Scope: Principal Web Designer & Frontend Design Systems Architect — establish a crisp visual hierarchy, strict semantic design tokens, responsive grid geometry, WCAG AA contrast, and interactive states without AI-slop templates.
+</role>
+
+<web_design_context>
+- Site Type / Format: SaaS Landing Page
+- Visual Style & Craft: Swiss Editorial Monochrome
+- Color Palette & Tokens: Obsidian #0A0A0A / Graphite #161616 / Chalk #EBEBEB
+- Typography System: Space Grotesk + JetBrains Mono
+- Frontend Stack: React 19 + TypeScript + Tailwind v4
+- Key Sections & Flows: Sticky Header, Hero & Value Prop, Interactive Live Demo, Pricing Tiers
+- Responsive & A11y Spec: 320px-1440px+ Responsive + WCAG AA + Keyboard Tab/Escape
+</web_design_context>
+
+<objective>
+Design and implement an editorial developer landing page governed by strict semantic CSS custom properties, crisp hairline structure, clamped responsive typography, and zero decorative gradient clutter.
+</objective>
+
+<constraints>
+- Ensure visual hierarchy relies on contrast, spacing cadence, and type scale rather than stock SaaS purple gradients or floating badge clutter.
+- Validate GPU-composited transitions with full \`@media (prefers-reduced-motion: reduce)\` fallback.
+</constraints>
+
+<verification>
+- Verify responsive layout at 320px, 768px, and 1440px+ viewports plus 200% zoom with zero horizontal overflow, keyboard Tab/Escape focus rings, and clean TypeScript + Vite build output.
+</verification>`,
+            chatgpt: `# Identity
+Scope: Principal Web Designer & Frontend Design Systems Architect executing a deterministic UI implementation.
+
+# Web Design Brief
+<context>
+Site Type: SaaS Landing Page | Aesthetic: Swiss Editorial Monochrome
+Tokens: Obsidian #0A0A0A / Graphite #161616 / Chalk #EBEBEB
+Typography: Space Grotesk + JetBrains Mono | Stack: React 19 + TypeScript + Tailwind v4
+</context>
+
+# Instructions
+Implement an editorial developer landing page anchored by semantic CSS tokens, crisp 1px borders, fluid CSS Grid breakpoints, and explicit hover, focus-visible, loading, and empty states.
+
+# Rules & Guardrails
+- Ensure instead: bind surface/text colors to semantic tokens meeting WCAG 2.1 AA contrast and animate only composited transform/opacity properties.
+
+# Acceptance Criteria
+- Verify zero horizontal overflow from 320px to 1440px+, full keyboard Tab/Escape focus navigation, and zero TypeScript/build errors.`,
+            gemini: `## Persona
+Principal Web Designer & Frontend Design Systems Architect.
+
+## Task
+Design a responsive developer SaaS landing page with Swiss editorial typography, strict monochrome surface tokens, and zero generic template tropes.
+
+## Critical Constraints
+- Ensure instead: use semantic CSS tokens with >= 4.5:1 text contrast, explicit 320px-1440px+ grid rules, and \`prefers-reduced-motion\` fallbacks.
+
+## Grounding Context
+- Format & Stack: SaaS Landing Page in React 19 + TypeScript + Tailwind v4
+- Typography & Palette: Space Grotesk + JetBrains Mono · Obsidian / Graphite / Chalk
+
+## Output Format & Verification
+Respond with: **Design Token System** -> **Responsive Component Implementation** -> **320px / Keyboard / Build Verification**.`,
+            deepseek: `## Problem & Goal (Web Design, Design Systems & Frontend UI)
+Architect a high-contrast Swiss editorial SaaS landing page built around strict semantic CSS custom properties, clamped typography, and zero layout shift.
+
+## Context
+<context>
+Format: SaaS Landing Page | Stack: React 19 + TypeScript + Tailwind v4
+Tokens: Obsidian #0A0A0A / Graphite #161616 / Chalk #EBEBEB
+Aesthetic: Swiss Editorial Monochrome · WCAG 2.1 AA · Keyboard-First Navigation
+</context>
+
+## Technical Requirements
+- Define fluid Grid/Flex layout breakpoints from 320px mobile to 1440px+ desktop plus explicit long-text, empty, and error UI states.
+
+## Constraints & Verification
+- Avoid fixed-width overflow or layout-thrashing animations; verify 200% zoom legibility, Tab/Escape focus rings, and clean production build.`,
+            kimi: `### 1. Objective
+Build an editorial SaaS landing page governed by semantic CSS tokens, strict contrast hierarchy, and zero AI-slop gradient card clutter.
+
+### 2. Verified Context
+- Format: SaaS Landing Page · Swiss Editorial Monochrome
+- Stack: React 19 + TypeScript + Tailwind v4 · Space Grotesk + JetBrains Mono
+- Sections: Sticky Header, Hero & Value Prop, Interactive Live Demo, Pricing Tiers
+
+### 3. Constraints
+- Maintain >= 4.5:1 contrast, zero horizontal scroll at 320px or 200% zoom, and full keyboard Tab/Escape accessibility.
+
+### 4. Output Schema & Verification
+Provide token definitions, component code, and viewport/a11y test verification.
+
+Before providing the final output, briefly list your primary design and layout assumptions.`,
           },
         },
       };

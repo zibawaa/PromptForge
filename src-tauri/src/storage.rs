@@ -250,6 +250,17 @@ pub fn default_recipes() -> Vec<StudioRecipe> {
             enable_web_research: false,
             is_builtin: true,
         },
+        StudioRecipe {
+            id: "recipe-web-design".to_string(),
+            name: "WEB DESIGN".to_string(),
+            engine_profile_id: None,
+            complexity_override: Some(4),
+            target_mode: "web_design".to_string(),
+            skill_ids: Vec::new(),
+            auto_select_skills: true,
+            enable_web_research: true,
+            is_builtin: true,
+        },
     ]
 }
 

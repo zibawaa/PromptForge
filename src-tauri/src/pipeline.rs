@@ -9,7 +9,7 @@ use crate::domains::{self, DomainPack};
 use crate::models::{
     AppSettings, CompletenessReport, DictionaryMatch, EngineProfile, GameBrief, IntentAnalysis,
     MemoryStore, MissingSlot, PipelineProgress, PromptBlock, PstackSkill, ResearchBrief,
-    SkillEvaluation, SynthesizeRequest, SynthesizeResult, VideoBrief, WordingUpgrade,
+    SkillEvaluation, SynthesizeRequest, SynthesizeResult, VideoBrief, WebBrief, WordingUpgrade,
 };
 use crate::{dictionary, llm_profiles, memory, pstack, repair, research, scanner, storage, wording};
 
@@ -75,6 +75,8 @@ pub async fn synthesize_prompt(
     let cleaned_speech = wording::clean_spoken_speech(effective_input);
     let mut matched_domains = domains::classify_domains(effective_input, active_profile);
     let is_video_mode = req_mut.target_mode == "video_production" || req_mut.video_brief.is_some();
+    let is_web_mode =
+        !is_video_mode && (req_mut.target_mode == "web_design" || req_mut.web_brief.is_some());
     if is_video_mode && matched_domains.first().map(|(d, _)| d.id) != Some("video_production") {
         if let Some(vid_pack) = domains::DOMAIN_PACKS
             .iter()
@@ -82,6 +84,11 @@ pub async fn synthesize_prompt(
         {
             matched_domains.retain(|(d, _)| d.id != "video_production");
             matched_domains.insert(0, (vid_pack, 999));
+        }
+    } else if is_web_mode && matched_domains.first().map(|(d, _)| d.id) != Some("web_design") {
+        if let Some(web_pack) = domains::DOMAIN_PACKS.iter().find(|d| d.id == "web_design") {
+            matched_domains.retain(|(d, _)| d.id != "web_design");
+            matched_domains.insert(0, (web_pack, 999));
         }
     }
     let domain_packs: Vec<&DomainPack> = matched_domains.iter().map(|(d, _)| *d).collect();
@@ -154,6 +161,30 @@ pub async fn synthesize_prompt(
             game_terms.push(feat.as_str());
         }
         for term in game_terms {
+            let clean_t = term.trim();
+            if !clean_t.is_empty()
+                && !triggered_keywords
+                    .iter()
+                    .any(|k| k.eq_ignore_ascii_case(clean_t))
+            {
+                triggered_keywords.push(clean_t.to_string());
+            }
+        }
+    }
+    if let Some(ref wb) = req_mut.web_brief {
+        let mut web_terms: Vec<&str> = vec![
+            wb.site_type.as_str(),
+            wb.aesthetic_style.as_str(),
+            wb.color_system.as_str(),
+            wb.typography.as_str(),
+            wb.framework_stack.as_str(),
+            wb.motion_polish.as_str(),
+            wb.responsive_a11y.as_str(),
+        ];
+        for feat in wb.sections_features.iter().take(6) {
+            web_terms.push(feat.as_str());
+        }
+        for term in web_terms {
             let clean_t = term.trim();
             if !clean_t.is_empty()
                 && !triggered_keywords
@@ -335,6 +366,7 @@ pub async fn synthesize_prompt(
         active_profile,
         req_mut.game_brief.as_ref(),
         req_mut.video_brief.as_ref(),
+        req_mut.web_brief.as_ref(),
     );
 
     let master_prompt = join_enabled_blocks(&blocks);
@@ -630,6 +662,10 @@ fn assemble_prompt_blocks(
             "Focus: {} — craft tactile responsiveness, visual/audio feedback timing curves, and concrete technical parameters.",
             primary.role_persona
         ),
+        "web_design" => format!(
+            "Scope: {} — establish a crisp visual hierarchy, strict semantic design tokens, responsive grid geometry, WCAG AA contrast, and interactive states without AI-slop templates.",
+            primary.role_persona
+        ),
         "video_production" => format!(
             "Direction: {} — lock visual dimension, art style, lens physics, color script, camera choreography, and shot continuity.",
             primary.role_persona
@@ -669,6 +705,17 @@ fn assemble_prompt_blocks(
             index: "02B".to_string(),
             title: "GAME CONTEXT".to_string(),
             content: build_game_context_block(gb),
+            enabled: true,
+        });
+    }
+
+    // 02C WEB DESIGN & UI BRIEF (only when populated)
+    if let Some(wb) = req.web_brief.as_ref().filter(|w| has_web_brief(w)) {
+        blocks.push(PromptBlock {
+            id: "web_context".to_string(),
+            index: "02C".to_string(),
+            title: "WEB DESIGN BRIEF".to_string(),
+            content: build_web_context_block(wb),
             enabled: true,
         });
     }
@@ -946,6 +993,46 @@ fn build_game_context_block(gb: &GameBrief) -> String {
     out.trim().to_string()
 }
 
+fn has_web_brief(wb: &WebBrief) -> bool {
+    !wb.site_type.trim().is_empty()
+        || !wb.aesthetic_style.trim().is_empty()
+        || !wb.color_system.trim().is_empty()
+        || !wb.typography.trim().is_empty()
+        || !wb.framework_stack.trim().is_empty()
+        || !wb.sections_features.is_empty()
+        || !wb.motion_polish.trim().is_empty()
+        || !wb.responsive_a11y.trim().is_empty()
+}
+
+fn build_web_context_block(wb: &WebBrief) -> String {
+    let mut out = String::from("## Web Design & UI Brief\n");
+    if !wb.site_type.trim().is_empty() {
+        let _ = writeln!(out, "- **Site Type / Format:** {}", wb.site_type.trim());
+    }
+    if !wb.aesthetic_style.trim().is_empty() {
+        let _ = writeln!(out, "- **Visual Style & Craft:** {}", wb.aesthetic_style.trim());
+    }
+    if !wb.color_system.trim().is_empty() {
+        let _ = writeln!(out, "- **Color Palette & Tokens:** {}", wb.color_system.trim());
+    }
+    if !wb.typography.trim().is_empty() {
+        let _ = writeln!(out, "- **Typography System:** {}", wb.typography.trim());
+    }
+    if !wb.framework_stack.trim().is_empty() {
+        let _ = writeln!(out, "- **Frontend Stack:** {}", wb.framework_stack.trim());
+    }
+    if !wb.sections_features.is_empty() {
+        let _ = writeln!(out, "- **Key Sections & Flows:** {}", wb.sections_features.join(", "));
+    }
+    if !wb.motion_polish.trim().is_empty() {
+        let _ = writeln!(out, "- **Motion & Interaction:** {}", wb.motion_polish.trim());
+    }
+    if !wb.responsive_a11y.trim().is_empty() {
+        let _ = writeln!(out, "- **Responsive & A11y Spec:** {}", wb.responsive_a11y.trim());
+    }
+    out.trim().to_string()
+}
+
 fn strip_trailing_punct(s: &str) -> &str {
     s.trim().trim_end_matches(&['.', '!', '?'][..]).trim()
 }
@@ -1179,8 +1266,13 @@ fn build_domain_counterexamples(domain_id: &str, query_lower: &str) -> Vec<&'sta
             "Duplicate retried requests, partial mid-write crashes, and null/malformed boundary payloads must fail loudly and remain idempotent",
             "Concurrent updates to shared state cannot lose writes or bypass authorization / row-level access invariants",
         ],
-        "ui_ux_desktop" => vec![
+        "ui_ux_desktop" | "ui_app" => vec![
             "Empty, loading, error, long-text overflow, and rapid keyboard-navigation states must render cleanly with zero layout shift",
+        ],
+        "web_design" => vec![
+            "Narrow 320px mobile viewports and 200% browser text zoom must render cleanly with zero horizontal scrollbar or clipped buttons",
+            "Keyboard-only Tab/Shift+Tab/Escape navigation and `prefers-reduced-motion: reduce` must keep every control operable and legible",
+            "Unexpected long headlines, missing/slow-loading media, and empty/error states must hold grid symmetry with zero layout shift (CLS)",
         ],
         _ => vec![
             "Zero/empty input, malformed boundary payloads, and duplicate consecutive triggers must be handled cleanly with explicit assertions",
@@ -1197,6 +1289,7 @@ pub fn compute_completeness_report(
     profile: Option<&EngineProfile>,
     game_brief: Option<&GameBrief>,
     video_brief: Option<&VideoBrief>,
+    web_brief: Option<&WebBrief>,
 ) -> CompletenessReport {
     let lower = text.to_lowercase();
 
@@ -1236,6 +1329,66 @@ pub fn compute_completeness_report(
             ),
         ];
         for &(id, label, ok, question, quick_fill) in slots {
+            if ok {
+                present_slots.push(label.to_string());
+            } else {
+                missing_slots.push(MissingSlot {
+                    id: id.to_string(),
+                    label: label.to_string(),
+                    question: question.to_string(),
+                    quick_fill: quick_fill.to_string(),
+                });
+            }
+        }
+    } else if target_mode == "web_design" || domain_id == "web_design" {
+        let wb_ok = web_brief.is_some_and(has_web_brief);
+        let has_tokens = (wb_ok && web_brief.is_some_and(|w| !w.color_system.trim().is_empty() || !w.typography.trim().is_empty() || !w.aesthetic_style.trim().is_empty()))
+            || ["token", "palette", "color", "font", "typography", "editorial", "monochrome", "swiss", "brutalist"]
+                .iter()
+                .any(|k| lower.contains(k));
+        let has_responsive = (wb_ok && web_brief.is_some_and(|w| !w.responsive_a11y.trim().is_empty()))
+            || ["responsive", "320px", "mobile", "breakpoint", "viewport", "grid"]
+                .iter()
+                .any(|k| lower.contains(k));
+        let has_states = (wb_ok && web_brief.is_some_and(|w| !w.sections_features.is_empty()))
+            || ["hover", "focus", "loading", "empty", "error", "overflow", "modal", "state"]
+                .iter()
+                .any(|k| lower.contains(k));
+        let has_a11y = (wb_ok && web_brief.is_some_and(|w| !w.responsive_a11y.trim().is_empty()))
+            || ["wcag", "contrast", "keyboard", "tab", "aria", "a11y", "reduced-motion", "focus ring"]
+                .iter()
+                .any(|k| lower.contains(k));
+
+        for (id, label, ok, question, quick_fill) in [
+            (
+                "visual_tokens",
+                "Visual System & Tokens",
+                has_tokens,
+                "Define color tokens, typography scale, and aesthetic restraint",
+                "Enforce strict semantic CSS design tokens and typography-first hierarchy with zero AI-slop gradients",
+            ),
+            (
+                "responsive_grid",
+                "Responsive Breakpoints",
+                has_responsive,
+                "Lock mobile-to-desktop responsive layout behavior",
+                "Validate responsive CSS Grid/Flex layout across 320px mobile, 768px tablet, and 1440px+ desktop with zero horizontal overflow",
+            ),
+            (
+                "ui_states",
+                "Interactive & Empty States",
+                has_states,
+                "Specify hover, focus, loading, empty, and error UI states",
+                "Handle hover, focus-visible, loading, empty, and long-text overflow states cleanly with zero layout shift",
+            ),
+            (
+                "wcag_a11y",
+                "Accessibility & WCAG AA",
+                has_a11y,
+                "Add keyboard navigation and contrast invariants",
+                "Enforce WCAG 2.1 AA contrast, semantic HTML landmarks, keyboard Tab/Escape navigation, and prefers-reduced-motion support",
+            ),
+        ] {
             if ok {
                 present_slots.push(label.to_string());
             } else {
@@ -1381,6 +1534,7 @@ fn target_mode_label(mode: &str) -> &'static str {
         "coding_agent" => "Coding Agent (Cursor / Claude Code / Codex)",
         "deep_spec" => "Deep Technical Architecture Spec",
         "creative_visual" => "Creative / Game Feel Direction",
+        "web_design" => "Web Design & UI Specification",
         "video_production" => "Video Director & Storyboard Prompt",
         _ => "Expert Domain Assistant",
     }
@@ -1572,6 +1726,7 @@ mod tests {
             None,
             None,
             None,
+            None,
         );
         assert!(rep_incomplete.score < 100);
         assert!(!rep_incomplete.missing_slots.is_empty());
@@ -1580,6 +1735,7 @@ mod tests {
             "Optimize our Rust PC port for native 60 FPS without upscaling and measure with flamegraph",
             "engine_systems",
             "coding_agent",
+            None,
             None,
             None,
             None,
@@ -1596,5 +1752,76 @@ mod tests {
 
         let edges = build_domain_counterexamples("engine_systems", "xbox to pc port 60 fps");
         assert!(edges.iter().any(|e| e.contains("30 FPS vs 60 FPS")));
+    }
+
+    #[test]
+    fn synthesizes_web_design_prompt_with_web_brief() {
+        let pack = domains::DOMAIN_PACKS
+            .iter()
+            .find(|d| d.id == "web_design")
+            .expect("web_design domain exists");
+        let packs = vec![pack];
+        let skills = pstack::builtin_skills();
+        let brief = WebBrief {
+            site_type: "SaaS Landing Page".to_string(),
+            aesthetic_style: "Swiss Editorial Monochrome".to_string(),
+            color_system: "Obsidian #0A0A0A / Graphite #161616 / Chalk #EBEBEB".to_string(),
+            typography: "Space Grotesk + JetBrains Mono".to_string(),
+            framework_stack: "React + TypeScript + Tailwind v4".to_string(),
+            sections_features: vec!["Hero & Value Prop".to_string(), "Pricing Tiers".to_string()],
+            motion_polish: "Subtle Hardware-Accelerated Transitions".to_string(),
+            responsive_a11y: "320px-1440px+ Responsive + WCAG AA + Keyboard Nav".to_string(),
+        };
+        let intent = IntentAnalysis {
+            detected_domain: pack.name.to_string(),
+            sub_domain: "design system".to_string(),
+            inferred_complexity: 4,
+            complexity_rationale: "test".to_string(),
+            target_ai_type: "claude".to_string(),
+            ..Default::default()
+        };
+
+        let claude_req = SynthesizeRequest {
+            transcript: "Design a landing page website for a developer platform".to_string(),
+            target_mode: "web_design".to_string(),
+            target_ai: "claude".to_string(),
+            web_brief: Some(brief.clone()),
+            ..Default::default()
+        };
+        let claude_prompt = assemble_master_prompt(
+            &claude_req,
+            &intent,
+            &claude_req.transcript,
+            None,
+            &packs,
+            None,
+            &[],
+            &[],
+            None,
+            &skills[..2],
+            &HashSet::new(),
+        );
+        assert!(claude_prompt.contains("<web_design_context>"));
+        assert!(claude_prompt.contains("Swiss Editorial Monochrome"));
+
+        let chatgpt_req = SynthesizeRequest {
+            target_ai: "chatgpt".to_string(),
+            ..claude_req
+        };
+        let chatgpt_prompt = assemble_master_prompt(
+            &chatgpt_req,
+            &intent,
+            &chatgpt_req.transcript,
+            None,
+            &packs,
+            None,
+            &[],
+            &[],
+            None,
+            &skills[..2],
+            &HashSet::new(),
+        );
+        assert!(chatgpt_prompt.contains("# Web Design Brief"));
+        assert!(chatgpt_prompt.contains("Pricing Tiers"));
     }
 }

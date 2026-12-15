@@ -16,8 +16,8 @@ Turn rough, stuttered speech or plain ideas into high-precision, practitioner-gr
 | Installer | [`PromptForge_0.1.0_x64-setup.exe`](https://github.com/zibawaa/PromptForge/releases/latest/download/PromptForge_0.1.0_x64-setup.exe) |
 | Checksums | [`SHA256SUMS.txt`](https://github.com/zibawaa/PromptForge/releases/latest/download/SHA256SUMS.txt) |
 | Platform | Windows 10 / 11 (`x64`) |
-| Size | `6.44 MiB (6,748,673 bytes)` |
-| SHA-256 | `6c93e069d1ef8e8f89f4e368be052311af0155122756b587c8e24b6e42f9a847` |
+| Size | `6.44 MiB (6,757,257 bytes)` |
+| SHA-256 | `baade3634a3efe7e29ac00b06aff7e24b00119411f11114986ceb36605f85f49` |
 
 ---
 
@@ -40,7 +40,11 @@ PromptForge adapts the synthesized output to match how each target model respond
 ### 3. Game & Engine Context Brief + Popup Questions
 - Detects **explicit game-making** requests (e.g., *"in my game"*, *"game design"*, *"combat system that feels snappy"*, excluding non-game-making porting/recompilation/optimization requests) and asks what game you are building, what the player does, engine/language stack, and core features/feel pillars via popups and the **01C // GAME & ENGINE CONTEXT BRIEF** panel.
 
-### 4. Video Director & Storyboard Builder (Natural-Language Prompts)
+### 4. Web Design & UI Brief (`MODE: WEB DESIGN`) + Anti-AI-Slop Engineering
+- Detects web design intent (`website`, `landing page`, `webpage`, `design system`, `pricing page`, `hero section`) or opens via **WEB BRIEF** / **MODE: WEB DESIGN** (`01D // WEB DESIGN & UI BRIEF`).
+- Locks site format, visual aesthetic (avoiding generic gradient card clutter), semantic color tokens, typography hierarchy, frontend stack, sections/states, motion polish, and responsive 320px-1440px+ / WCAG 2.1 AA / keyboard Tab+Escape invariants.
+
+### 5. Video Director & Storyboard Builder (Natural-Language Prompts)
 When you describe a trailer, animation, commercial, cutscene, or video prompt—or switch to **MODE: VIDEO DIRECTOR**—PromptForge opens an interactive production brief asking for:
 - **Dimension:** `3D CGI`, `2D ANIMATION`, `2.5D PARALLAX`, `LIVE-ACTION`, or `MIXED MEDIA`
 - **Visual Style:** `Photorealistic Cinema`, `Anime / Cel-Shaded`, `Unreal Engine 5`, `Stylized 3D`, `Motion Graphics`, `Vintage 35mm Film`, `Stop-Motion / Clay`, `Graphic Novel / Ink`, or custom style
@@ -50,21 +54,21 @@ When you describe a trailer, animation, commercial, cutscene, or video prompt—
 - **Format & Audio:** Aspect ratio (`16:9`, `9:16`, `2.39:1`, `1:1`), duration, FPS cadence, and sound/foley direction
 - **Ready-to-Paste Prompt Output:** Outputs natural prose starting directly with `"Create a ..."` instead of dry coding-agent specs.
 
-### 5. Technical Lexicon, Precision Editor & `"Did you mean...?"` Popups
+### 6. Technical Lexicon, Precision Editor & `"Did you mean...?"` Popups
 - Matches casual wording against an internal domain dictionary across game combat, shaders/rendering, multiplayer netcode, engine architecture, audio DSP, UI/desktop, debugging, search pipelines, and video production.
 - Surfaces interactive clarification popups (for example, resolving `"bouncing light"` to **Global Illumination (GI)** or missing video parameters) with one-click injection into the final prompt.
 - Highlights vague filler terms (`tight`, `cool`, `realistic`, `fast`) inline with dotted underlines and click-to-swap engineering terminology.
 
-### 6. Tree-Sitter AST Repo Map (PageRank), Git Co-Change Graph & Auto-Evaluated `cursor/plugins` Skills
+### 7. Tree-Sitter AST Repo Map (PageRank), Git Co-Change Graph & Auto-Evaluated `cursor/plugins` Skills
 - **Real Tree-Sitter AST Repo Map & Personalized PageRank:** Parses `.rs`, `.c/.cpp/.h/.hpp/.hh/.inl`, `.ts/.tsx`, `.js/.jsx/.mjs`, `.py`, and `.cs` via native `tree-sitter` grammars (plus shader/GDScript/Luau fallbacks) to ignore comments, extract real signatures, build a cross-file call/reference + `git log` temporal co-change graph, and inject a PageRank-ranked repo map into your target AI.
 - **44 Built-In Skills Across [`cursor/plugins`](https://github.com/cursor/plugins/tree/main):** Automatically evaluates every single skill on every prompt (`pstack`, `cursor-team-kit`, `dyl-stack`, `thermos`, `ralph-loop`, and `advisor`) to apply only the truly relevant playbooks (`architect`, `statechart`, `tdd`, `verify-this`, `benchmark-checklist`, `thermo-nuclear-review`, `principle-the-algorithm`, etc.) without manual toggling — plus a full per-prompt `AUTO-EVALUATED SKILLS` inspection trace.
 - **Prompt Science Engine:** Uses U-shaped attention bookending (goal at top, constraints + adversarial edge-case counterexamples + binary Done Gate at bottom), prompt completeness rubric (`MISSING SLOTS` 1-click chips), affirmative constraint rewriting, and lens-grounded timestamped cinematography for video prompts.
 - **Zero-Key Web Research (Optional):** Queries public search snippets for domain-specific terminology when enabled.
 
-### 7. Floating Mini-HUD & Auto-Paste (`Ctrl+Shift+Space`)
+### 8. Floating Mini-HUD & Auto-Paste (`Ctrl+Shift+Space`)
 - Summon a compact `640x128` always-on-top monochrome voice bar over any IDE or editor with `Ctrl+Shift+Space` (customizable), dictate an idea, and auto-paste the synthesized master prompt directly at your cursor.
 
-### 8. Built-In Community Prompt Hub, Edit-Diff Mining & Domain Thompson-Sampling Bandits
+### 9. Built-In Community Prompt Hub, Edit-Diff Mining & Domain Thompson-Sampling Bandits
 - Learns passively from inline prompt/transcript edits (longest-common-subsequence Edit-Diff extraction), accepted popups, precision swaps, copies, and `WORKED`/`FAILED` feedback via domain-scoped Thompson sampling (`Beta(alpha, beta)` draws combining local arms with Community Hub priors).
 - Connects exclusively through the hardened `hub-ingest` Supabase Edge Function + read-only Postgres RLS (`supabase/schema.sql`) to browse, search, upvote, copy, and share quorum-verified learnings, bandit statistics, and curated prompts safely without direct database writes or telemetry exposure.
 

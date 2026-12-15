@@ -183,6 +183,7 @@ pub struct SynthesizeRequest {
     pub video_brief: Option<VideoBrief>,
     pub target_ai: String,
     pub game_brief: Option<GameBrief>,
+    pub web_brief: Option<WebBrief>,
 }
 
 impl Default for SynthesizeRequest {
@@ -202,6 +203,7 @@ impl Default for SynthesizeRequest {
             video_brief: None,
             target_ai: "other".to_string(),
             game_brief: None,
+            web_brief: None,
         }
     }
 }
@@ -538,6 +540,19 @@ pub struct GameBrief {
     pub core_features: Vec<String>,
     pub feel_target: String,
     pub platform_perf: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct WebBrief {
+    pub site_type: String,
+    pub aesthetic_style: String,
+    pub color_system: String,
+    pub typography: String,
+    pub framework_stack: String,
+    pub sections_features: Vec<String>,
+    pub motion_polish: String,
+    pub responsive_a11y: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]

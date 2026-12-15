@@ -274,6 +274,84 @@ pub fn generate_suggestions_with_memory(
         }
     }
 
+    // 3B. Web Design Questions: visual system, typography hierarchy, anti-slop restraint, responsive/a11y
+    let is_web_intent = !is_video_intent
+        && (domain_ids.contains(&"web_design")
+            || [
+                "website",
+                "web design",
+                "landing page",
+                "webpage",
+                "homepage",
+                "portfolio site",
+                "saas page",
+                "hero section",
+                "pricing page",
+                "storefront",
+                "web ui",
+                "design system",
+            ]
+            .iter()
+            .any(|kw| lower.contains(kw)));
+    if is_web_intent {
+        let has_any = |terms: &[&str]| terms.iter().any(|t| lower.contains(t));
+        let web_questions: &[(&str, &str, &str, &str, &str, &[&str])] = &[
+            (
+                "web_visual_tokens",
+                "Color Tokens & Visual System",
+                "What aesthetic style and color token system should anchor this website?",
+                "Replaces generic AI gradients with intentional brand surfaces, contrast ratios, and CSS custom properties",
+                "Swiss editorial design system with semantic background, surface, hairline border, and ink tokens avoiding generic AI-slop gradients",
+                &["palette", "token", "monochrome", "minimal", "brutalist", "editorial", "theme"],
+            ),
+            (
+                "web_typography",
+                "Typography Hierarchy",
+                "Do you want an editorial display + monospace font pairing with a strict fluid type scale?",
+                "Gives the page distinctive editorial character and measurable heading/body hierarchy",
+                "paired editorial display and technical monospace typography governed by a clamped responsive type scale",
+                &["typography", "font", "type scale", "serif", "sans", "mono"],
+            ),
+            (
+                "web_responsive_a11y",
+                "Responsive Breakpoints & WCAG AA",
+                "Should PromptForge enforce 320px-1440px+ responsive grids, keyboard nav, and WCAG 2.1 AA contrast?",
+                "Prevents horizontal overflow on narrow phones and ensures accessible keyboard Tab/Escape focus rings",
+                "fluid responsive layout verified across 320px mobile to 1440px+ desktop, WCAG 2.1 AA contrast, and full keyboard focus visibility",
+                &["responsive", "320px", "wcag", "a11y", "accessibility", "keyboard", "zoom"],
+            ),
+            (
+                "web_interactive_states",
+                "Interactive, Empty & Motion States",
+                "Should interactive sections define loading, empty, error, and reduced-motion states?",
+                "Stops UI specs from ignoring broken network states, long copy overflow, or prefers-reduced-motion",
+                "explicit loading, empty, error, long-text overflow states and GPU-composited transitions respecting prefers-reduced-motion",
+                &["loading", "empty state", "error state", "reduced-motion", "skeleton", "hover"],
+            ),
+        ];
+
+        for &(qid, term, question, why, clause, skip_terms) in web_questions {
+            if accepted_set.contains(qid)
+                || accepted_set.contains(&term.to_lowercase())
+                || dismissed_set.contains(qid)
+                || dismissed_set.contains(&term.to_lowercase())
+                || has_any(skip_terms)
+                || !seen_ids.insert(qid.to_string())
+            {
+                continue;
+            }
+            out.push(PromptSuggestion {
+                id: qid.to_string(),
+                term: term.to_string(),
+                question: question.to_string(),
+                why_suggested: why.to_string(),
+                category: "web_design".to_string(),
+                inject_keyword: term.to_string(),
+                inject_clause: clause.to_string(),
+            });
+        }
+    }
+
     // 4. Game & Engine Context Questions: trigger ONLY on explicit game-making intent (not porting/emulating existing games or pure shader/lighting requests)
     let primary_is_game_combat = matches!(
         domain_ids.first().copied(),
@@ -361,7 +439,7 @@ pub fn generate_suggestions_with_memory(
         .map(|(idx, s)| {
             let base_prio = if s.category == "video" {
                 20
-            } else if s.category == "game_context" {
+            } else if s.category == "game_context" || s.category == "web_design" {
                 12
             } else if s.category == "clarify" {
                 10
