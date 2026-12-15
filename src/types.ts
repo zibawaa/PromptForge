@@ -6,6 +6,7 @@ export type TargetMode =
   | "expert_general"
   | "creative_visual"
   | "web_design"
+  | "presentation"
   | "video_production";
 
 export type TargetAi =

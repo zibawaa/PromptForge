@@ -202,11 +202,8 @@ pub fn generate_suggestions_with_memory(
         }
     }
 
-    // 3. Video Director Questions: prompt for 3D/2D dimension, colors, storyboard, camera/action, and format when missing
-    let is_video_intent = domain_ids.contains(&"video_production")
-        || ["video", "trailer", "animation", "short film", "commercial", "cutscene", "reel", "clip", "storyboard"]
-            .iter()
-            .any(|kw| lower.contains(kw));
+    // 3. Video Director Questions: only trigger on explicit video creation intent
+    let is_video_intent = domains::has_explicit_video_creation_intent(clean);
     if is_video_intent {
         let has_any = |terms: &[&str]| terms.iter().any(|t| lower.contains(t));
         let video_questions: &[(&str, &str, &str, &str, &str, &[&str])] = &[
@@ -346,6 +343,67 @@ pub fn generate_suggestions_with_memory(
                 question: question.to_string(),
                 why_suggested: why.to_string(),
                 category: "web_design".to_string(),
+                inject_keyword: term.to_string(),
+                inject_clause: clause.to_string(),
+            });
+        }
+    }
+
+    // 3C. Presentation & Slide Deck Questions
+    let is_presentation_intent = !is_video_intent && domain_ids.contains(&"presentations_docs");
+    if is_presentation_intent {
+        let has_any = |terms: &[&str]| terms.iter().any(|t| lower.contains(t));
+        let pres_questions: &[(&str, &str, &str, &str, &str, &[&str])] = &[
+            (
+                "pres_slide_count",
+                "Slide Count & Pacing Budget",
+                "How many slides and how many minutes do you have for this presentation?",
+                "Prevents rushing or cramming too much transcript text onto individual slides",
+                "8-10 scannable slides paced cleanly for a 5-7 minute live delivery",
+                &["slides", "slide count", "minutes", "minute"],
+            ),
+            (
+                "pres_speaker_notes",
+                "Natural Speaker Notes",
+                "Do you want natural, human-sounding speaker notes and pacing cues for each slide?",
+                "Keeps slides minimal and visual while giving you relaxed, authentic talking points to perform",
+                "conversational speaker notes per slide matched to live presentation cadence without scripted AI filler",
+                &["speaker notes", "talking points", "cue cards"],
+            ),
+            (
+                "pres_anti_ai_style",
+                "Human-Crafted Slide Aesthetic",
+                "Should we enforce a restrained, human-crafted slide aesthetic (zero AI templates or buzzwords)?",
+                "Avoids telltale purple AI gradients and robotic phrasing so your deck feels genuinely custom-built",
+                "custom understated slide master typography, grounded palette contrast, and authentic human phrasing free of AI clichés",
+                &["typography", "palette", "font hierarchy"],
+            ),
+            (
+                "pres_media_cues",
+                "Recorded Clip & Prototype Cues",
+                "Should we structure explicit transition slides for your recorded video clips and prototype demo?",
+                "Stages setup/takeaway beats around recorded videos and prototype walkthroughs smoothly",
+                "dedicated lead-in setup and post-playback takeaway cues anchoring recorded videos and the prototype demo",
+                &["playback cue", "transition slide", "demo cue"],
+            ),
+        ];
+
+        for &(qid, term, question, why, clause, skip_terms) in pres_questions {
+            if accepted_set.contains(qid)
+                || accepted_set.contains(&term.to_lowercase())
+                || dismissed_set.contains(qid)
+                || dismissed_set.contains(&term.to_lowercase())
+                || has_any(skip_terms)
+                || !seen_ids.insert(qid.to_string())
+            {
+                continue;
+            }
+            out.push(PromptSuggestion {
+                id: qid.to_string(),
+                term: term.to_string(),
+                question: question.to_string(),
+                why_suggested: why.to_string(),
+                category: "presentation".to_string(),
                 inject_keyword: term.to_string(),
                 inject_clause: clause.to_string(),
             });
@@ -606,5 +664,22 @@ mod tests {
             "Unexpected game_context suggestions: {:?}",
             sugs
         );
+    }
+
+    #[test]
+    fn generates_presentation_questions_without_video_questions_for_school_play() {
+        let sugs = generate_suggestions_with_memory(
+            "I am in a play for my school, I need to perform a presentation, I have record videos and transcripts in clipchamp microsoft, make sure the powerpoint looks human",
+            None,
+            &[],
+            &[],
+            &MemoryStore::default(),
+        );
+        assert!(
+            !sugs.iter().any(|s| s.category == "video"),
+            "Unexpected video suggestions: {:?}",
+            sugs
+        );
+        assert!(sugs.iter().any(|s| s.category == "presentation"));
     }
 }

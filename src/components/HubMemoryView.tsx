@@ -334,11 +334,17 @@ export const HubMemoryView: React.FC<HubMemoryViewProps> = ({
                     className="border border-[var(--line)] bg-[#0A0A0A] px-2.5 py-1.5 font-mono text-xs text-[#EBEBEB] outline-none"
                   >
                     <option value="ALL">ALL DOMAINS</option>
-                    <option value="Game Combat & Feel">Game Combat &amp; Feel</option>
-                    <option value="Graphics, Shaders & Rendering">Graphics &amp; Shaders</option>
-                    <option value="Engine Systems & Architecture">Engine Systems</option>
-                    <option value="Multiplayer & Netcode">Netcode</option>
-                    <option value="UI, UX & Desktop Engineering">UI &amp; Apps</option>
+                    <option value="Game Design & Combat Systems">Game Design &amp; Combat Systems</option>
+                    <option value="3D Graphics, Shaders & Rendering">3D Graphics, Shaders &amp; Rendering</option>
+                    <option value="Systems & Engine Architecture">Systems &amp; Engine Architecture</option>
+                    <option value="Multiplayer, Netcode & Replication">Multiplayer, Netcode &amp; Replication</option>
+                    <option value="Web Design, Design Systems & Frontend UI">Web Design &amp; Frontend UI</option>
+                    <option value="Presentations, Slide Decks & Documents">Presentations &amp; Slide Decks</option>
+                    <option value="Video Production, Animation & Cinematography">Video Production &amp; Animation</option>
+                    <option value="Application, Web & Desktop UI Engineering">Application &amp; Desktop UI</option>
+                    <option value="Debugging, Profiling & Reliability">Debugging, Profiling &amp; Reliability</option>
+                    <option value="Audio Engineering, Foley & Spatial DSP">Audio Engineering &amp; Spatial DSP</option>
+                    <option value="Search, Indexing & Data Pipelines">Search &amp; Data Pipelines</option>
                   </select>
                 </div>
 

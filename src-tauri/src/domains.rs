@@ -260,6 +260,170 @@ const WEB_DESIGN_RULES: &[WordingRule] = &[
     },
 ];
 
+const PRESENTATIONS_DOCS_RULES: &[WordingRule] = &[
+    WordingRule {
+        casual_patterns: &["make the presentation", "perform a presentation", "powerpoint"],
+        upgraded_phrase: "structured PowerPoint slide deck (.pptx) with a clear narrative arc, concise scannable slide copy, synchronized speaker notes, and cohesive visual hierarchy",
+        reason: "Translates casual presentation/PowerPoint requests into deck architecture and narrative engineering",
+        keywords: &["PowerPoint (.pptx)", "narrative arc", "speaker notes", "slide hierarchy"],
+    },
+    WordingRule {
+        casual_patterns: &[
+            "stable generic but unique",
+            "generic but unique",
+            "cant let the audience know",
+            "can't let the audience know",
+            "cant let the view know",
+            "can't let the view know",
+            "cant let viewers know",
+            "can't let viewers know",
+            "not look like ai",
+            "doesn't look like ai",
+        ],
+        upgraded_phrase: "natural, human-crafted presentation aesthetic and editorial voice that looks genuinely custom-made (clean typography, grounded palette, authentic phrasing) with zero generic AI slide templates, stock gradient cards, or buzzword clichés",
+        reason: "Replaces 'not look like AI / generic but unique' with concrete editorial visual & voice constraints",
+        keywords: &["human-voiced copy", "custom slide master", "anti-AI-slop restraint", "editorial typography"],
+    },
+    WordingRule {
+        casual_patterns: &["recorded videos", "record videos"],
+        upgraded_phrase: "embedded recorded video clips with explicit playback cue points, brief lead-in context slides, and clean fallback still frames",
+        reason: "Structures existing video assets as staged presentation media cues instead of generating a new video",
+        keywords: &["embedded video cue points", "playback fallback", "lead-in framing"],
+    },
+];
+
+pub fn has_explicit_video_creation_intent(text: &str) -> bool {
+    let lower = text.to_lowercase();
+    let tokens: std::collections::HashSet<&str> = lower
+        .split(|c: char| !c.is_alphanumeric() && c != '_' && c != '-')
+        .filter(|t| !t.is_empty())
+        .collect();
+
+    let phrase_has_bounds = |needle: &str| contains_word_boundary(&lower, needle);
+
+    let unambiguous_video_phrases = [
+        "short film",
+        "music video",
+        "3d animation",
+        "2d animation",
+        "motion graphics",
+        "cinematic clip",
+        "promo video",
+        "launch video",
+        "teaser video",
+        "commercial video",
+        "youtube intro",
+        "video prompt",
+        "video director",
+    ];
+    let unambiguous_video_tokens = [
+        "trailer",
+        "cutscene",
+        "animatic",
+        "storyboard",
+        "sora",
+        "veo",
+        "runway",
+        "kling",
+    ];
+    if unambiguous_video_phrases.iter().any(|p| phrase_has_bounds(p))
+        || unambiguous_video_tokens.iter().any(|t| tokens.contains(t))
+    {
+        return true;
+    }
+
+    let non_video_phrases = [
+        "slide deck",
+        "google slides",
+        "pitch deck",
+        "term paper",
+        "word doc",
+        "recorded video",
+        "record videos",
+        "recorded videos",
+        "have videos",
+        "embed video",
+        "video call",
+    ];
+    let non_video_tokens = [
+        "powerpoint",
+        "presentation",
+        "presentations",
+        "pptx",
+        "slides",
+        "slide",
+        "keynote",
+        "essay",
+        "report",
+        "docx",
+        "clipchamp",
+        "transcript",
+        "transcripts",
+    ];
+    if non_video_phrases.iter().any(|p| phrase_has_bounds(p))
+        || non_video_tokens.iter().any(|t| tokens.contains(t))
+    {
+        return false;
+    }
+
+    let explicit_creation_phrases = [
+        "make a video",
+        "create a video",
+        "generate a video",
+        "produce a video",
+        "render a video",
+        "build a video",
+        "film a",
+        "animate a",
+        "cinematic video",
+        "cool video",
+        "awesome video",
+        "youtube video",
+    ];
+    if explicit_creation_phrases.iter().any(|p| phrase_has_bounds(p)) || tokens.contains("tiktok") {
+        return true;
+    }
+
+    let creation_verbs = [
+        "make", "making", "create", "creating", "generate", "generating", "produce", "producing",
+        "render", "rendering", "direct", "directing", "shoot", "shooting", "animate", "animating",
+    ];
+    let video_targets = ["video", "videos", "animation", "commercial", "reel", "reels"];
+    creation_verbs.iter().any(|v| tokens.contains(v))
+        && video_targets.iter().any(|t| tokens.contains(t))
+}
+
+fn contains_word_boundary(haystack_lower: &str, needle: &str) -> bool {
+    let mut start = 0usize;
+    while let Some(rel) = haystack_lower[start..].find(needle) {
+        let abs = start + rel;
+        let end = abs + needle.len();
+        let left_ok = abs == 0
+            || !haystack_lower[..abs]
+                .chars()
+                .next_back()
+                .is_some_and(|c| c.is_alphanumeric());
+        let right_ok = end == haystack_lower.len()
+            || !haystack_lower[end..]
+                .chars()
+                .next()
+                .is_some_and(|c| c.is_alphanumeric());
+        if left_ok && right_ok {
+            return true;
+        }
+        start = abs + needle.len().max(1);
+    }
+    false
+}
+
+fn is_clean_inflection(token: &str, stem: &str) -> bool {
+    if !token.starts_with(stem) || token.len() <= stem.len() {
+        return false;
+    }
+    let suffix = &token[stem.len()..];
+    matches!(suffix, "s" | "es" | "d" | "ed" | "ing" | "er" | "ly")
+}
+
 pub static DOMAIN_PACKS: &[DomainPack] = &[
     DomainPack {
         id: "game_combat",
@@ -484,8 +648,8 @@ pub static DOMAIN_PACKS: &[DomainPack] = &[
         role_persona: "Principal Debugging & Performance Engineer",
         trigger_terms: &[
             "bug", "fix", "crash", "drift", "leak", "hang", "freeze", "stutter", "trace",
-            "profile", "bottleneck", "slow", "optimi", "test", "repro", "regression", "refactor",
-            "broken", "fail", "debug",
+            "profile", "bottleneck", "slow", "optimize", "optimization", "optimizing",
+            "optimized", "test", "repro", "regression", "refactor", "broken", "fail", "debug",
         ],
         wording_rules: DEBUG_PERF_RULES,
         core_keywords: &[
@@ -579,6 +743,45 @@ pub static DOMAIN_PACKS: &[DomainPack] = &[
         ],
     },
     DomainPack {
+        id: "presentations_docs",
+        name: "Presentations, Slide Decks & Documents",
+        role_persona: "Principal Presentation Designer & Narrative Strategist",
+        trigger_terms: &[
+            "presentation", "powerpoint", "pptx", "slide", "slides", "slide deck",
+            "pitch deck", "keynote", "google slides", "speaker notes", "deck",
+            "talking points", "transcript", "transcripts", "clipchamp", "handout",
+            "school presentation", "class presentation", "capstone", "proposal",
+            "briefing", "report", "essay", "document", "docx",
+        ],
+        wording_rules: PRESENTATIONS_DOCS_RULES,
+        core_keywords: &[
+            "narrative arc", "one-idea-per-slide scannability", "consistent slide master grid",
+            "human-voiced speaker notes", "transcript quote synthesis", "embedded video cue points",
+            "prototype walkthrough flow", "anti-AI-slop visual restraint",
+        ],
+        techniques: &[
+            "Distill raw transcripts (such as Microsoft Clipchamp exports) into sharp 1-sentence slide takeaways and memorable spoken quotes rather than dumping raw paragraphs onto slides.",
+            "Stage existing recorded video clips and prototype walkthroughs at dedicated cue slides with a 1-line setup caption before playback and a synthesis takeaway immediately after.",
+            "Lock a restrained slide master grid (2 complementary fonts, high-contrast neutral canvas + 1 grounded accent, generous margins) so the deck looks custom-built and non-AI.",
+            "Write natural, conversational speaker notes matched to real live delivery cadence—free of stiff transitions or AI clichés ('delve', 'testament', 'game-changer').",
+        ],
+        implicit_requirements: &[
+            "Clear slide-by-slide outline specifying Slide Title, On-Slide Visual/Text, Media/Prototype Cue, and Natural Speaker Notes",
+            "Restrained, consistent PowerPoint visual hierarchy that feels distinctive without overused generic AI templates or gradient cards",
+            "Explicit integration points for pre-recorded video clips, transcript evidence, and live/recorded prototype demos",
+        ],
+        anti_patterns: &[
+            "Cramming raw multi-sentence transcript blocks onto slides instead of punchy headlines and concrete visual cues",
+            "Generic purple-glow AI SaaS themes, symmetrical clipart grids, or telltale robotic phrasing ('In today's fast-paced world', 'delve into', 'underscore')",
+            "Treating existing reference videos as a request to generate an AI cinema clip instead of embedding/cueing them in the deck",
+        ],
+        verification_checks: &[
+            "Slide-by-slide readability check verifying every slide communicates one clear point in <= 35 on-slide words.",
+            "Delivery & media cue check verifying transcript quotes, recorded video timestamps, and prototype transition slides flow within the allotted time.",
+            "Human-voice authenticity pass confirming speaker notes and headers read naturally aloud with zero stock AI clichés.",
+        ],
+    },
+    DomainPack {
         id: "web_design",
         name: "Web Design, Design Systems & Frontend UI",
         role_persona: "Principal Web Designer & Frontend Design Systems Architect",
@@ -641,30 +844,49 @@ pub fn classify_domains(
         )
         .to_lowercase();
     }
+    let engine_tokens: std::collections::HashSet<&str> = engine_context
+        .split(|c: char| !c.is_alphanumeric() && c != '_' && c != '-')
+        .filter(|t| t.len() >= 2)
+        .collect();
+
+    let allow_video_pack = has_explicit_video_creation_intent(transcript);
 
     let mut scored: Vec<(&'static DomainPack, u32)> = DOMAIN_PACKS
         .iter()
         .map(|pack| {
+            if pack.id == "video_production" && !allow_video_pack {
+                return (pack, 0);
+            }
             let mut score: u32 = 0;
             for &trigger in pack.trigger_terms {
                 if trigger.contains(' ') {
-                    if lower.contains(trigger) {
-                        score += 18;
+                    if contains_word_boundary(&lower, trigger) {
+                        score += 20;
                     }
-                } else {
-                    if tokens.iter().any(|&t| t == trigger || t.starts_with(trigger)) {
+                } else if trigger.len() <= 4 {
+                    if tokens.iter().any(|&t| t == trigger) {
                         score += 14;
-                    } else if lower.contains(trigger) {
-                        score += 6;
                     }
+                } else if tokens
+                    .iter()
+                    .any(|&t| t == trigger || is_clean_inflection(t, trigger))
+                {
+                    score += 14;
                 }
-                if !engine_context.is_empty() && engine_context.contains(trigger) {
-                    score += 4;
+
+                if !engine_context.is_empty() {
+                    if trigger.contains(' ') {
+                        if contains_word_boundary(&engine_context, trigger) {
+                            score += 4;
+                        }
+                    } else if engine_tokens.contains(trigger) {
+                        score += 4;
+                    }
                 }
             }
             for rule in pack.wording_rules {
                 for &pat in rule.casual_patterns {
-                    if lower.contains(pat) {
+                    if contains_word_boundary(&lower, pat) {
                         score += 16;
                     }
                 }
@@ -727,5 +949,17 @@ mod tests {
             None,
         );
         assert_eq!(web[0].0.id, "web_design");
+        assert!(has_explicit_video_creation_intent(
+            "Make a 3D cinematic trailer video with neon colors and a storyboard"
+        ));
+    }
+
+    #[test]
+    fn classifies_school_play_presentation_as_presentations_not_video() {
+        let prompt = "I am in a play for my school, I need to perform a presentation, I have record videos and I have transcripts in clipchamp microsoft, I will show you what I need to make the presentation you need to include the transcript and our prototype but my play allows the use of ai but we cant let the view know that this is ai so make sure the design of the powerpoint are stable generic but unqiue";
+        assert!(!has_explicit_video_creation_intent(prompt));
+        let domains = classify_domains(prompt, None);
+        assert_eq!(domains[0].0.id, "presentations_docs");
+        assert!(domains.iter().all(|(d, _)| d.id != "video_production"));
     }
 }

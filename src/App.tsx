@@ -111,6 +111,34 @@ function hasExplicitWebDesignIntent(text: string): boolean {
   );
 }
 
+function hasExplicitVideoCreationIntent(text: string): boolean {
+  if (
+    /\b(trailer|short film|music video|cutscene|motion graphics|animatic|storyboard|3d animation|2d animation|cinematic clip|promo video|launch video|teaser video|commercial video|youtube intro|video prompt|video director|sora|veo|runway|kling)\b/i.test(
+      text
+    )
+  ) {
+    return true;
+  }
+
+  if (
+    /\b(powerpoint|presentations?|pptx|slide deck|slides?|google slides|keynote|pitch deck|essay|term paper|report|docx|word doc|clipchamp|transcripts?|recorded videos?|record videos|have videos|embed video|video call)\b/i.test(
+      text
+    )
+  ) {
+    return false;
+  }
+
+  return (
+    /\b(make a video|create a video|generate a video|produce a video|render a video|build a video|film a|animate a|cinematic video|cool video|awesome video|youtube video|tiktok)\b/i.test(
+      text
+    ) ||
+    (/\b(make|making|create|creating|generate|generating|produce|producing|render|rendering|direct|directing|shoot|shooting|animate|animating)\b/i.test(
+      text
+    ) &&
+      /\b(videos?|animation|commercial|reels?)\b/i.test(text))
+  );
+}
+
 export function App() {
   const [nav, setNav] = useState<NavSection>("studio");
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
@@ -158,6 +186,7 @@ export function App() {
   const [targetAi, setTargetAi] = useState<TargetAi>("claude");
   const [videoBrief, setVideoBrief] = useState<VideoBrief>(DEFAULT_VIDEO_BRIEF);
   const [videoBriefOpen, setVideoBriefOpen] = useState(false);
+  const [videoBriefManualOpen, setVideoBriefManualOpen] = useState(false);
   const [videoBriefDismissed, setVideoBriefDismissed] = useState(false);
   const [gameBrief, setGameBrief] = useState<GameBrief>(DEFAULT_GAME_BRIEF);
   const [gameBriefOpen, setGameBriefOpen] = useState(false);
@@ -676,14 +705,13 @@ export function App() {
 
   useEffect(() => {
     const combined = `${transcript} ${liveInterimText}`.trim();
-    const hasVideoIntent =
-      /\b(video|trailer|animation|short film|commercial|cutscene|storyboard|music video|motion graphics|3d animation|2d animation|reel|tiktok|youtube intro|cinematic clip|sora|veo|runway|kling|animatic)\b/i.test(
-        combined
-      );
+    const hasVideoIntent = hasExplicitVideoCreationIntent(combined);
     const hasGameIntent = hasExplicitGameMakingIntent(combined);
     const hasWebIntent = hasExplicitWebDesignIntent(combined);
     if (!combined) {
       setVideoBriefDismissed(false);
+      setVideoBriefManualOpen(false);
+      setVideoBriefOpen(false);
       setGameBriefDismissed(false);
       setGameBriefManualOpen(false);
       setGameBriefOpen(false);
@@ -699,9 +727,17 @@ export function App() {
       setWebBriefOpen(true);
       return;
     }
+    if (targetMode === "presentation") {
+      if (!videoBriefManualOpen && videoBriefOpen) setVideoBriefOpen(false);
+      if (!gameBriefManualOpen && gameBriefOpen) setGameBriefOpen(false);
+      if (!webBriefManualOpen && webBriefOpen) setWebBriefOpen(false);
+      return;
+    }
     if (hasVideoIntent && !videoBriefDismissed) {
       setVideoBriefOpen(true);
       return;
+    } else if (!hasVideoIntent && !videoBriefManualOpen && videoBriefOpen) {
+      setVideoBriefOpen(false);
     }
     if (!hasVideoIntent && hasGameIntent && !gameBriefDismissed) {
       setGameBriefOpen(true);
@@ -718,6 +754,8 @@ export function App() {
     liveInterimText,
     targetMode,
     videoBriefDismissed,
+    videoBriefManualOpen,
+    videoBriefOpen,
     gameBriefDismissed,
     gameBriefManualOpen,
     gameBriefOpen,
@@ -867,16 +905,30 @@ export function App() {
     setExtraKeywords(nextExtra);
     setExcludedKeywords(nextExcluded);
 
-    const lowerTranscript = transcript.toLowerCase();
+    const currentTranscript = transcript.trim();
+    const lowerTranscript = currentTranscript.toLowerCase();
     const shortTerm = suggestion.term.split("(")[0].trim().toLowerCase();
-    if (shortTerm && !lowerTranscript.includes(shortTerm) && transcript.trim()) {
-      setTranscript((prev) =>
-        `${prev.trim()} with ${suggestion.inject_clause}`
-      );
+    const clause = suggestion.inject_clause.trim();
+    const lowerClause = clause.toLowerCase();
+    let nextTranscript = transcript;
+    if (
+      currentTranscript &&
+      clause &&
+      (!shortTerm || !lowerTranscript.includes(shortTerm)) &&
+      !lowerTranscript.includes(lowerClause)
+    ) {
+      nextTranscript = `${currentTranscript} with ${clause}`;
+      setTranscript(nextTranscript);
     }
 
+    setSuggestions((prev) => prev.filter((s) => s.id !== suggestion.id));
+
     if (result) {
-      void runSynthesize({ nextExtra, nextExcluded });
+      void runSynthesize({
+        transcriptOverride: nextTranscript.trim() ? nextTranscript : undefined,
+        nextExtra,
+        nextExcluded,
+      });
     }
   };
 
@@ -884,6 +936,7 @@ export function App() {
     setDismissedSuggestionIds((prev) =>
       prev.includes(suggestion.id) ? prev : [...prev, suggestion.id]
     );
+    setSuggestions((prev) => prev.filter((s) => s.id !== suggestion.id));
     void api.recordSuggestionFeedback(
       suggestion.term,
       result?.intent.detected_domain ?? "general",
@@ -1163,6 +1216,8 @@ export function App() {
                           setAcceptedSuggestionIds([]);
                           setDismissedSuggestionIds([]);
                           setVideoBriefDismissed(false);
+                          setVideoBriefOpen(false);
+                          setVideoBriefManualOpen(false);
                           setGameBriefDismissed(false);
                           setGameBriefOpen(false);
                           setGameBriefManualOpen(false);
@@ -1344,6 +1399,9 @@ export function App() {
                       <option value="web_design" className="bg-[#0A0A0A]">
                         MODE: WEB DESIGN
                       </option>
+                      <option value="presentation" className="bg-[#0A0A0A]">
+                        MODE: PRESENTATION / DECK
+                      </option>
                       <option value="video_production" className="bg-[#0A0A0A]">
                         MODE: VIDEO DIRECTOR
                       </option>
@@ -1381,9 +1439,11 @@ export function App() {
                       onClick={() => {
                         if (videoBriefOpen) {
                           setVideoBriefOpen(false);
+                          setVideoBriefManualOpen(false);
                           setVideoBriefDismissed(true);
                         } else {
                           setVideoBriefDismissed(false);
+                          setVideoBriefManualOpen(true);
                           setVideoBriefOpen(true);
                         }
                       }}
@@ -1470,6 +1530,7 @@ export function App() {
                   onReset={() => setVideoBrief(DEFAULT_VIDEO_BRIEF)}
                   onCollapse={() => {
                     setVideoBriefOpen(false);
+                    setVideoBriefManualOpen(false);
                     setVideoBriefDismissed(true);
                     if (targetMode === "video_production") {
                       setTargetMode("coding_agent");

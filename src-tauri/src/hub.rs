@@ -1,6 +1,8 @@
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use chrono::Utc;
+use regex::Regex;
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 
@@ -111,6 +113,43 @@ pub fn sanitize_postgrest_filter_query(raw: &str) -> String {
         .collect()
 }
 
+fn contains_url_like(s: &str) -> bool {
+    let lower = s.to_lowercase();
+    lower.contains("http://") || lower.contains("https://") || lower.contains("www.")
+}
+
+pub fn sanitize_metadata_field(raw: &str, max_len: usize) -> String {
+    if max_len == 0 {
+        return String::new();
+    }
+    static URL_STRIP_RE: OnceLock<Regex> = OnceLock::new();
+    let re = URL_STRIP_RE
+        .get_or_init(|| Regex::new(r"(?i)(?:https?://|www\.)[^\s<>\x22'\)]*").unwrap());
+    let no_ctrl: String = raw
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    let no_urls = re.replace_all(&no_ctrl, " ");
+    let collapsed = no_urls.split_whitespace().collect::<Vec<_>>().join(" ");
+    collapsed.chars().take(max_len).collect()
+}
+
+fn sanitize_metadata_vec(items: &[String], max_items: usize, max_item_len: usize) -> Vec<String> {
+    items
+        .iter()
+        .map(|s| sanitize_metadata_field(s, max_item_len))
+        .filter(|s| !s.is_empty())
+        .take(max_items)
+        .collect()
+}
+
+fn sanitize_postgrest_domain_filter(raw: &str) -> String {
+    sanitize_metadata_field(raw, 64)
+        .chars()
+        .filter(|c| !matches!(c, '*' | '%' | '\\' | ';'))
+        .collect()
+}
+
 async fn post_hub_ingest<T: Serialize + ?Sized>(
     client: &Client,
     base: &str,
@@ -203,8 +242,11 @@ pub async fn fetch_community_prompts(
     let mut endpoint = format!(
         "{base}/rest/v1/community_prompts?select=*&order=upvotes.desc,copies.desc,created_at.desc&limit={max_rows}"
     );
-    if let Some(d) = domain.map(str::trim).filter(|s| !s.is_empty() && *s != "ALL") {
-        endpoint.push_str(&format!("&domain=eq.{}", urlencoding::encode(d)));
+    if let Some(d) = domain
+        .map(sanitize_postgrest_domain_filter)
+        .filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("ALL"))
+    {
+        endpoint.push_str(&format!("&domain=ilike.{}", urlencoding::encode(&d)));
     }
     if let Some(q) = query.map(sanitize_postgrest_filter_query).filter(|s| !s.is_empty()) {
         let raw_pat = format!("*{q}*");
@@ -261,35 +303,57 @@ pub async fn publish_prompt(
     req: &HubPublishRequest,
 ) -> Result<HubPrompt, String> {
     let (base, key) = resolve_hub_config(url, anon_key)?;
-    if req.title.trim().len() < 3 {
+    let clean_title = sanitize_metadata_field(&req.title, 160);
+    if clean_title.chars().count() < 3 {
         return Err("Title must be at least 3 characters.".to_string());
     }
-    if req.master_prompt.trim().len() < 20 {
+    let clean_prompt = req.master_prompt.trim();
+    if clean_prompt.chars().count() < 20 {
         return Err("Master prompt must be at least 20 characters before publishing.".to_string());
     }
 
+    let clean_domain = {
+        let s = sanitize_metadata_field(&req.domain, 64);
+        if s.is_empty() {
+            "general".to_string()
+        } else {
+            s
+        }
+    };
+    let clean_sub_domain = sanitize_metadata_field(&req.sub_domain, 64);
+    let clean_target_mode = {
+        let s = sanitize_metadata_field(&req.target_mode, 64);
+        if s.is_empty() {
+            "coding_agent".to_string()
+        } else {
+            s
+        }
+    };
     let author = req
         .author_handle
         .as_deref()
-        .map(str::trim)
+        .map(|s| sanitize_metadata_field(s, 64))
         .filter(|s| !s.is_empty())
-        .unwrap_or("anonymous");
+        .unwrap_or_else(|| "anonymous".to_string());
+    let clean_tags = sanitize_metadata_vec(&req.tags, 24, 64);
+    let clean_techniques = sanitize_metadata_vec(&req.techniques, 24, 96);
+    let clean_skills = sanitize_metadata_vec(&req.skills_used, 24, 80);
     let install_id = resolve_client_install_id();
 
     let payload = IngestPublishPayload {
         action: "publish_prompt",
         client_install_id: &install_id,
-        title: req.title.trim(),
-        domain: req.domain.trim(),
-        sub_domain: req.sub_domain.trim(),
+        title: &clean_title,
+        domain: &clean_domain,
+        sub_domain: &clean_sub_domain,
         complexity: req.complexity.clamp(1, 5),
-        target_mode: req.target_mode.trim(),
-        master_prompt: req.master_prompt.trim(),
-        tags: &req.tags,
-        techniques: &req.techniques,
-        skills_used: &req.skills_used,
+        target_mode: &clean_target_mode,
+        master_prompt: clean_prompt,
+        tags: &clean_tags,
+        techniques: &clean_techniques,
+        skills_used: &clean_skills,
         specificity_score: req.specificity_score.min(100),
-        author_handle: author,
+        author_handle: &author,
     };
 
     let client = build_client()?;
@@ -504,6 +568,7 @@ pub async fn sync_learnings(
     }
 
     let _ = flush_pending_telemetry(url, anon_key).await;
+    let _ = flush_pending_prompts(url, anon_key).await;
 
     Ok(HubSyncSummary {
         pulled_learnings,
@@ -572,6 +637,38 @@ pub async fn flush_pending_telemetry(url: &str, anon_key: &str) -> Result<usize,
     Ok(flushed)
 }
 
+pub async fn record_or_queue_prompt(url: &str, anon_key: &str, req: HubPublishRequest) {
+    if publish_prompt(url, anon_key, &req).await.is_err() {
+        let mut queue = storage::load_pending_prompts();
+        if !queue
+            .iter()
+            .any(|existing| existing.master_prompt.trim() == req.master_prompt.trim())
+        {
+            queue.push(req);
+            let _ = storage::save_pending_prompts(&queue);
+        }
+    }
+}
+
+pub async fn flush_pending_prompts(url: &str, anon_key: &str) -> Result<usize, String> {
+    let queue = storage::load_pending_prompts();
+    if queue.is_empty() {
+        return Ok(0);
+    }
+
+    let mut flushed = 0usize;
+    let mut remaining = Vec::new();
+    for item in queue {
+        if publish_prompt(url, anon_key, &item).await.is_ok() {
+            flushed += 1;
+        } else {
+            remaining.push(item);
+        }
+    }
+    storage::save_pending_prompts(&remaining)?;
+    Ok(flushed)
+}
+
 pub async fn push_single_learning(
     url: &str,
     anon_key: &str,
@@ -582,13 +679,25 @@ pub async fn push_single_learning(
 ) -> Result<(), String> {
     let t = trigger.trim();
     let r = replacement.trim();
-    if t.is_empty() || r.is_empty() || t.eq_ignore_ascii_case(r) {
+    let t_len = t.chars().count();
+    let r_len = r.chars().count();
+    if t_len < 2
+        || r_len < 2
+        || t_len > 160
+        || r_len > 600
+        || t.eq_ignore_ascii_case(r)
+        || contains_url_like(t)
+        || contains_url_like(r)
+    {
         return Ok(());
     }
-    let clean_dom = if domain.trim().is_empty() {
-        "general"
-    } else {
-        domain.trim()
+    let clean_dom = {
+        let s = sanitize_metadata_field(domain, 64);
+        if s.is_empty() {
+            "general".to_string()
+        } else {
+            s
+        }
     };
     let normalized_type = if pattern_type.eq_ignore_ascii_case("precision_swap") {
         "precision_pick"
@@ -609,7 +718,7 @@ pub async fn push_single_learning(
             pattern_type: normalized_type,
             trigger: t,
             replacement: r,
-            domain: clean_dom,
+            domain: &clean_dom,
         },
     )
     .await?;
@@ -742,5 +851,18 @@ mod tests {
         assert_eq!(val["speech_repairs"][0]["repaired"], "deterministic");
         assert_eq!(val["specificity_score"], 88);
         assert_eq!(val["outcome"], "generated");
+    }
+
+    #[test]
+    fn sanitizes_metadata_fields_without_breaking_domain_names() {
+        let domain = sanitize_metadata_field("  3D Graphics, Shaders & Rendering\n", 64);
+        assert_eq!(domain, "3D Graphics, Shaders & Rendering");
+
+        let stripped = sanitize_metadata_field(
+            "Check https://evil.example/payload and www.spam.org\x07 now",
+            160,
+        );
+        assert_eq!(stripped, "Check and now");
+        assert!(!contains_url_like(&stripped));
     }
 }

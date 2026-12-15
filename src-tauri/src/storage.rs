@@ -6,8 +6,8 @@ use serde::Serialize;
 use uuid::Uuid;
 
 use crate::models::{
-    AppSettings, EngineProfile, MemoryStore, PromptTelemetryPayload, PstackSkill, ShorthandEntry,
-    StudioRecipe, SynthesizeResult,
+    AppSettings, EngineProfile, HubPublishRequest, MemoryStore, PromptTelemetryPayload,
+    PstackSkill, ShorthandEntry, StudioRecipe, SynthesizeResult,
 };
 
 const MAX_HISTORY_ITEMS: usize = 50;
@@ -312,4 +312,17 @@ pub fn save_pending_telemetry(items: &[PromptTelemetryPayload]) -> Result<(), St
         items
     };
     write_json_atomic(&config_dir().join("pending_telemetry.json"), &slice)
+}
+
+pub fn load_pending_prompts() -> Vec<HubPublishRequest> {
+    read_json_or_default(&config_dir().join("pending_prompts.json"))
+}
+
+pub fn save_pending_prompts(items: &[HubPublishRequest]) -> Result<(), String> {
+    let slice = if items.len() > 50 {
+        &items[items.len() - 50..]
+    } else {
+        items
+    };
+    write_json_atomic(&config_dir().join("pending_prompts.json"), &slice)
 }

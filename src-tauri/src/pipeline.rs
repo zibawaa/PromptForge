@@ -81,6 +81,7 @@ pub async fn synthesize_prompt(
     let is_video_mode = req_mut.target_mode == "video_production" || req_mut.video_brief.is_some();
     let is_web_mode =
         !is_video_mode && (req_mut.target_mode == "web_design" || req_mut.web_brief.is_some());
+    let is_pres_mode = !is_video_mode && !is_web_mode && req_mut.target_mode == "presentation";
     if is_video_mode && matched_domains.first().map(|(d, _)| d.id) != Some("video_production") {
         if let Some(vid_pack) = domains::DOMAIN_PACKS
             .iter()
@@ -93,6 +94,16 @@ pub async fn synthesize_prompt(
         if let Some(web_pack) = domains::DOMAIN_PACKS.iter().find(|d| d.id == "web_design") {
             matched_domains.retain(|(d, _)| d.id != "web_design");
             matched_domains.insert(0, (web_pack, 999));
+        }
+    } else if is_pres_mode
+        && matched_domains.first().map(|(d, _)| d.id) != Some("presentations_docs")
+    {
+        if let Some(pres_pack) = domains::DOMAIN_PACKS
+            .iter()
+            .find(|d| d.id == "presentations_docs")
+        {
+            matched_domains.retain(|(d, _)| d.id != "presentations_docs");
+            matched_domains.insert(0, (pres_pack, 999));
         }
     }
     let domain_packs: Vec<&DomainPack> = matched_domains.iter().map(|(d, _)| *d).collect();
@@ -663,7 +674,8 @@ fn assemble_prompt_blocks(
     let primary = domains[0];
     let is_video = req.target_mode == "video_production"
         || req.video_brief.is_some()
-        || primary.id == "video_production";
+        || (primary.id == "video_production"
+            && domains::has_explicit_video_creation_intent(&req.transcript));
 
     if is_video {
         let video_blocks =
@@ -677,33 +689,42 @@ fn assemble_prompt_blocks(
     }
 
     let mut blocks: Vec<PromptBlock> = Vec::new();
+    let is_presentation =
+        primary.id == "presentations_docs" || req.target_mode == "presentation";
 
     // 01 SCOPE (Prompting Inversion: concise functional scoping replaces theatrical persona fluff on coding/spec models)
-    let mode_header = match req.target_mode.as_str() {
-        "coding_agent" => format!(
-            "Scope: {} — inspect relevant modules first, enforce strict invariants, and verify every change empirically.",
+    let mode_header = if is_presentation {
+        format!(
+            "Scope: {} — structure a cohesive, human-crafted slide deck grounded in the user's real source materials, transcript, and prototype with zero generic AI-template clichés.",
             primary.role_persona
-        ),
-        "deep_spec" => format!(
-            "Scope: {} — author a crisp architectural and implementation specification with bounded module seams, data layouts, and falsifiable acceptance gates.",
-            primary.role_persona
-        ),
-        "creative_visual" => format!(
-            "Focus: {} — craft tactile responsiveness, visual/audio feedback timing curves, and concrete technical parameters.",
-            primary.role_persona
-        ),
-        "web_design" => format!(
-            "Scope: {} — establish a crisp visual hierarchy, strict semantic design tokens, responsive grid geometry, WCAG AA contrast, and interactive states without AI-slop templates.",
-            primary.role_persona
-        ),
-        "video_production" => format!(
-            "Direction: {} — lock visual dimension, art style, lens physics, color script, camera choreography, and shot continuity.",
-            primary.role_persona
-        ),
-        _ => format!(
-            "Scope: {} — deliver precision engineering guidance grounded in verified patterns and falsifiable checks.",
-            primary.role_persona
-        ),
+        )
+    } else {
+        match req.target_mode.as_str() {
+            "coding_agent" => format!(
+                "Scope: {} — inspect relevant modules first, enforce strict invariants, and verify every change empirically.",
+                primary.role_persona
+            ),
+            "deep_spec" => format!(
+                "Scope: {} — author a crisp architectural and implementation specification with bounded module seams, data layouts, and falsifiable acceptance gates.",
+                primary.role_persona
+            ),
+            "creative_visual" => format!(
+                "Focus: {} — craft tactile responsiveness, visual/audio feedback timing curves, and concrete technical parameters.",
+                primary.role_persona
+            ),
+            "web_design" => format!(
+                "Scope: {} — establish a crisp visual hierarchy, strict semantic design tokens, responsive grid geometry, WCAG AA contrast, and interactive states without AI-slop templates.",
+                primary.role_persona
+            ),
+            "video_production" => format!(
+                "Direction: {} — lock visual dimension, art style, lens physics, color script, camera choreography, and shot continuity.",
+                primary.role_persona
+            ),
+            _ => format!(
+                "Scope: {} — deliver precision engineering guidance grounded in verified patterns and falsifiable checks.",
+                primary.role_persona
+            ),
+        }
     };
     blocks.push(PromptBlock {
         id: "role".to_string(),
@@ -804,9 +825,14 @@ fn assemble_prompt_blocks(
 
     // 04 TECHNIQUES & PSTACK DISCIPLINE
     let mut tech_buf = String::new();
+    let section_04_heading = if is_presentation {
+        "## Presentation & Content Specifications"
+    } else {
+        "## Technical & Architectural Specifications"
+    };
     let _ = writeln!(
         tech_buf,
-        "## Technical & Architectural Specifications (Depth {level}/5 — {})",
+        "{section_04_heading} (Depth {level}/5 — {})",
         complexity_label(level)
     );
     let tech_limit = match level {
@@ -933,7 +959,12 @@ fn assemble_prompt_blocks(
             let _ = writeln!(proof_buf, "- Edge Case: {edge}");
         }
     }
-    if req.target_mode == "coding_agent" {
+    if is_presentation {
+        let _ = writeln!(
+            proof_buf,
+            "- Done Gate: Confirm every slide pulls accurate details from the supplied transcript and prototype and reads naturally aloud with zero stock AI phrasing."
+        );
+    } else if req.target_mode == "coding_agent" {
         let _ = writeln!(
             proof_buf,
             "- Done Gate: Cite exact modified files/symbols and paste observed passing test/profiler/build command outputs before marking complete."
@@ -1341,6 +1372,11 @@ fn build_domain_counterexamples(domain_id: &str, query_lower: &str) -> Vec<&'sta
             "Keyboard-only Tab/Shift+Tab/Escape navigation and `prefers-reduced-motion: reduce` must keep every control operable and legible",
             "Unexpected long headlines, missing/slow-loading media, and empty/error states must hold grid symmetry with zero layout shift (CLS)",
         ],
+        "presentations_docs" => vec![
+            "No slide may exceed scannable bullet limits or copy raw unedited transcript paragraphs directly onto screen",
+            "Slide headers, transitions, and speaker notes must read naturally in a student/presenter's voice without recognizable AI clichés or stock templates",
+            "Recorded video clips and prototype walkthrough slides must specify exact transition cues and fallback states if live playback stalls",
+        ],
         _ => vec![
             "Zero/empty input, malformed boundary payloads, and duplicate consecutive triggers must be handled cleanly with explicit assertions",
         ],
@@ -1454,6 +1490,61 @@ pub fn compute_completeness_report(
                 has_a11y,
                 "Add keyboard navigation and contrast invariants",
                 "Enforce WCAG 2.1 AA contrast, semantic HTML landmarks, keyboard Tab/Escape navigation, and prefers-reduced-motion support",
+            ),
+        ] {
+            if ok {
+                present_slots.push(label.to_string());
+            } else {
+                missing_slots.push(MissingSlot {
+                    id: id.to_string(),
+                    label: label.to_string(),
+                    question: question.to_string(),
+                    quick_fill: quick_fill.to_string(),
+                });
+            }
+        }
+    } else if target_mode == "presentation" || domain_id == "presentations_docs" {
+        let has_audience = ["school", "class", "play", "teacher", "client", "investors", "audience", "team", "judges"]
+            .iter()
+            .any(|k| lower.contains(k));
+        let has_sources = ["transcript", "clipchamp", "prototype", "recorded video", "record videos", "outline", "notes", "script"]
+            .iter()
+            .any(|k| lower.contains(k));
+        let has_pacing = ["minute", "min", "slides", "slide count", "10-slide", "8-slide", "pacing"]
+            .iter()
+            .any(|k| lower.contains(k));
+        let has_visual_tone = ["powerpoint", "pptx", "keynote", "palette", "font", "typography", "theme", "human", "unique", "minimal", "clean", "custom"]
+            .iter()
+            .any(|k| lower.contains(k));
+
+        for (id, label, ok, question, quick_fill) in [
+            (
+                "pres_audience",
+                "Audience & Context",
+                has_audience,
+                "Clarify who the audience is and the presentation setting",
+                "Tailor tone, vocabulary, and slide density directly for a live school presentation audience",
+            ),
+            (
+                "pres_sources",
+                "Source Materials (Transcript / Prototype / Clips)",
+                has_sources,
+                "Reference how transcript highlights, recorded videos, and prototype demos connect",
+                "Synthesize key quotes from the Microsoft Clipchamp transcript and stage dedicated cue slides for recorded videos and the prototype",
+            ),
+            (
+                "pres_budget",
+                "Slide Count & Time Budget",
+                has_pacing,
+                "Specify target slide count and presentation duration",
+                "Structure into 8-10 concise slides paced for a 5-7 minute presentation with natural speaker notes",
+            ),
+            (
+                "pres_aesthetic",
+                "Visual Aesthetic & Anti-AI Tone",
+                has_visual_tone,
+                "Lock human-crafted slide typography, layout restraint, and natural voice",
+                "Use a custom, understated 2-font PowerPoint master layout with grounded muted accents and authentic conversational prose (zero generic AI tropes)",
             ),
         ] {
             if ok {
@@ -1602,6 +1693,7 @@ fn target_mode_label(mode: &str) -> &'static str {
         "deep_spec" => "Deep Technical Architecture Spec",
         "creative_visual" => "Creative / Game Feel Direction",
         "web_design" => "Web Design & UI Specification",
+        "presentation" => "Presentation / Slide Deck",
         "video_production" => "Video Director & Storyboard Prompt",
         _ => "Expert Domain Assistant",
     }
@@ -1952,5 +2044,86 @@ mod tests {
         );
         assert!(chatgpt_prompt.contains("# Applicable GitHub Skills"));
         assert!(chatgpt_prompt.contains("shader-programming"));
+    }
+
+    #[test]
+    fn synthesizes_school_play_presentation_without_video_confusion() {
+        let raw = "I am in a play for my school, I need to perform a presentation, I have record videos and I have transcripts in clipchamp microsoft, I will show you what I need to make the presentation you need to include the transcript and our prototype but my play allows the use of ai but we cant let the view know that this is ai so make sure the design of the powerpoint are stable generic but unqiue";
+        let repaired = repair::repair_spoken_text_with_memory(raw, None, &[], &[]);
+        let effective = repaired.repaired_text.as_str();
+        let matched_domains = domains::classify_domains(effective, None);
+        let packs: Vec<&DomainPack> = matched_domains.iter().map(|(d, _)| *d).collect();
+        assert_eq!(packs[0].id, "presentations_docs");
+        assert_eq!(packs[0].name, "Presentations, Slide Decks & Documents");
+
+        let cleaned = wording::clean_spoken_speech(effective);
+        let (unslopped, _) = wording::apply_unslop(&cleaned);
+        let (upgraded, _, kws) = wording::upgrade_domain_wording(&unslopped, &packs);
+        let intent = IntentAnalysis {
+            detected_domain: packs[0].name.to_string(),
+            sub_domain: "Presentation / Slide Deck".to_string(),
+            inferred_complexity: 3,
+            complexity_rationale: "test".to_string(),
+            target_ai_type: "claude".to_string(),
+            ..Default::default()
+        };
+
+        let skills = pstack::builtin_skills();
+        let (matched_pstack, _) = pstack::evaluate_all_skills(
+            effective,
+            &intent.detected_domain,
+            "coding_agent",
+            3,
+            true,
+            None,
+            &skills,
+            &MemoryStore::default(),
+            4,
+        );
+        assert!(
+            !matched_pstack.iter().any(|s| s.id == "poteto-mode" || s.id == "architect"),
+            "Unexpected coding skills matched for presentation: {:?}",
+            matched_pstack.iter().map(|s| &s.id).collect::<Vec<_>>()
+        );
+
+        let gh_skills = github_skills::match_github_skills(
+            effective,
+            packs[0].id,
+            "coding_agent",
+            "claude",
+            None,
+            None,
+            None,
+            3,
+        );
+        assert!(
+            gh_skills.iter().any(|s| s.id == "pptx"),
+            "Expected pptx skill, got: {:?}",
+            gh_skills
+        );
+
+        let req = SynthesizeRequest {
+            transcript: effective.to_string(),
+            target_mode: "coding_agent".to_string(),
+            target_ai: "claude".to_string(),
+            ..Default::default()
+        };
+        let prompt = assemble_master_prompt(
+            &req,
+            &intent,
+            &upgraded,
+            None,
+            &packs,
+            None,
+            &[],
+            &kws,
+            None,
+            &matched_pstack,
+            &HashSet::new(),
+        );
+        assert!(!prompt.contains("3D CGI"));
+        assert!(!prompt.contains("24fps"));
+        assert!(prompt.contains("PowerPoint") || prompt.contains("slide"));
+        assert!(prompt.contains("pptx"));
     }
 }

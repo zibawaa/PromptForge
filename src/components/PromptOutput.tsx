@@ -266,6 +266,9 @@ export const PromptOutput: React.FC<PromptOutputProps> = ({
                 <span className="border border-[var(--line-strong)] bg-[#161616] px-2 py-0.5 tabular-nums text-[#EBEBEB]">
                   {result.completeness.score}%
                 </span>
+                <span className="border border-[var(--line)] bg-[#0A0A0A] px-2 py-0.5 text-[var(--ink-3)]">
+                  AUTO-SYNCED TO HUB
+                </span>
                 {learnedEditCount !== null && (
                   <span className="border border-[#EBEBEB] bg-[#EBEBEB] px-2 py-0.5 text-[#0A0A0A]">
                     LEARNED {learnedEditCount} EDIT{learnedEditCount === 1 ? "" : "S"}

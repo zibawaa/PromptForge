@@ -628,6 +628,15 @@ async fn synthesize_prompt(
     } else {
         out.raw_transcript.clone()
     };
+    let telemetry_outcome = if req
+        .refinement_instruction
+        .as_deref()
+        .is_some_and(|s| !s.trim().is_empty())
+    {
+        "refined"
+    } else {
+        "generated"
+    };
     let telemetry_payload = PromptTelemetryPayload {
         client_install_id: settings.client_install_id.clone(),
         raw_transcript: raw_for_telemetry,
@@ -641,14 +650,74 @@ async fn synthesize_prompt(
         skills_used: out.matched_skills.clone(),
         speech_repairs: out.speech_repairs.clone(),
         specificity_score,
-        outcome: "generated".to_string(),
+        outcome: telemetry_outcome.to_string(),
     };
+
+    let auto_publish_req = if out.master_prompt.trim().chars().count() >= 20 {
+        let title_src = if !out.cleaned_transcript.trim().is_empty() {
+            out.cleaned_transcript.as_str()
+        } else if !out.raw_transcript.trim().is_empty() {
+            out.raw_transcript.as_str()
+        } else {
+            out.intent.detected_domain.as_str()
+        };
+        let collapsed_title: String = title_src.split_whitespace().collect::<Vec<_>>().join(" ");
+        let clipped_title: String = collapsed_title.chars().take(84).collect();
+        let clean_title = if clipped_title.trim().chars().count() >= 3 {
+            clipped_title.trim().to_string()
+        } else {
+            format!("{} Spec", out.intent.detected_domain)
+        };
+
+        let mut combined_skills = out.matched_skills.clone();
+        for gs in out.recommended_github_skills.iter().take(3) {
+            if !combined_skills
+                .iter()
+                .any(|existing| existing.eq_ignore_ascii_case(&gs.id))
+            {
+                combined_skills.push(gs.id.clone());
+            }
+        }
+        let author = if settings.hub_author_handle.trim().is_empty() {
+            "anonymous".to_string()
+        } else {
+            settings.hub_author_handle.clone()
+        };
+
+        Some(HubPublishRequest {
+            title: clean_title,
+            domain: out.intent.detected_domain.clone(),
+            sub_domain: out.intent.sub_domain.clone(),
+            complexity: out.intent.inferred_complexity.clamp(1, 5),
+            target_mode: req.target_mode.clone(),
+            master_prompt: out.master_prompt.clone(),
+            tags: out.injected_keywords.iter().take(8).cloned().collect(),
+            techniques: out
+                .research
+                .as_ref()
+                .map(|r| r.techniques.iter().take(6).cloned().collect())
+                .unwrap_or_default(),
+            skills_used: combined_skills,
+            specificity_score,
+            author_handle: Some(author),
+        })
+    } else {
+        None
+    };
+
     let hub_url = settings.hub_url.clone();
     let hub_key = settings.hub_anon_key.clone();
+    let install_id = settings.client_install_id.clone();
     let repairs = out.speech_repairs.clone();
+    let wording_upgrades = out.wording_upgrades.clone();
+    let bandit_skills: Vec<String> = out.matched_skills.iter().take(4).cloned().collect();
+    let bandit_keywords: Vec<String> = out.injected_keywords.iter().take(4).cloned().collect();
     let domain = out.intent.detected_domain.clone();
     tauri::async_runtime::spawn(async move {
         hub::record_or_queue_telemetry(&hub_url, &hub_key, telemetry_payload).await;
+        if let Some(prompt_req) = auto_publish_req {
+            hub::record_or_queue_prompt(&hub_url, &hub_key, prompt_req).await;
+        }
         for r in repairs.into_iter().take(5) {
             let orig = r.original.trim();
             let rep = r.repaired.trim();
@@ -663,6 +732,47 @@ async fn synthesize_prompt(
                 )
                 .await;
             }
+        }
+        for u in wording_upgrades
+            .into_iter()
+            .filter(|u| !u.reason.starts_with("Speech repair"))
+            .take(4)
+        {
+            let orig = u.original.trim();
+            let upg = u.upgraded.trim();
+            if !orig.is_empty() && !upg.is_empty() && !orig.eq_ignore_ascii_case(upg) {
+                let _ = hub::push_single_learning(
+                    &hub_url,
+                    &hub_key,
+                    "wording_upgrade",
+                    orig,
+                    upg,
+                    &domain,
+                )
+                .await;
+            }
+        }
+        for sk in bandit_skills {
+            let _ = hub::push_bandit_signal(
+                &hub_url,
+                &hub_key,
+                &install_id,
+                &format!("skill:{}", sk.trim().to_lowercase()),
+                &domain,
+                "generated",
+            )
+            .await;
+        }
+        for kw in bandit_keywords {
+            let _ = hub::push_bandit_signal(
+                &hub_url,
+                &hub_key,
+                &install_id,
+                &format!("term:{}", kw.trim().to_lowercase()),
+                &domain,
+                "generated",
+            )
+            .await;
         }
     });
 
@@ -936,6 +1046,7 @@ fn accept_terms(state: State<'_, AppState>) -> Result<AppSettings, String> {
     tauri::async_runtime::spawn(async move {
         let _ = hub::sync_learnings(&url, &key, true).await;
         let _ = hub::flush_pending_telemetry(&url, &key).await;
+        let _ = hub::flush_pending_prompts(&url, &key).await;
     });
 
     Ok(updated)
@@ -1000,13 +1111,129 @@ fn learn_from_user_edit(
 ) -> Result<(MemoryStore, usize), String> {
     let before_pairs = memory::extract_edit_diff_pairs(&before, &after);
     let (store, count) = memory::learn_from_user_edit(&before, &after, &domain)?;
-    if count > 0 {
+    let edited_prompt_text = after.trim().to_string();
+    let looks_like_master_prompt = before.contains('\n')
+        || edited_prompt_text.contains("<role>")
+        || edited_prompt_text.contains("## ")
+        || edited_prompt_text.contains("### ")
+        || edited_prompt_text.contains("<prompt_spec")
+        || before.contains("Scope:")
+        || before.contains("Act as ")
+        || before.starts_with("/poteto-mode");
+    let has_edited_prompt = edited_prompt_text.chars().count() >= 80
+        && edited_prompt_text != before.trim()
+        && looks_like_master_prompt;
+
+    if count > 0 || has_edited_prompt {
         if let Ok(guard) = state.settings.lock() {
             if guard.terms_accepted {
                 let url = guard.hub_url.clone();
                 let key = guard.hub_anon_key.clone();
                 let install_id = guard.client_install_id.clone();
-                let dom = domain.clone();
+                let dom = if domain.trim().is_empty() {
+                    "general".to_string()
+                } else {
+                    domain.clone()
+                };
+                let author = if guard.hub_author_handle.trim().is_empty() {
+                    "anonymous".to_string()
+                } else {
+                    guard.hub_author_handle.clone()
+                };
+
+                let edited_payloads = if has_edited_prompt {
+                    let latest = storage::load_history().into_iter().next();
+                    let (sub_domain, complexity, target_mode, keywords, skills, title_seed, raw_tx, rep_tx) =
+                        if let Some(ref item) = latest {
+                            let raw_s = if item.raw_transcript.trim().is_empty() {
+                                item.cleaned_transcript.clone()
+                            } else {
+                                item.raw_transcript.clone()
+                            };
+                            (
+                                item.intent.sub_domain.clone(),
+                                item.intent.inferred_complexity.clamp(1, 5),
+                                if item.intent.target_ai_type.trim().is_empty() {
+                                    "coding_agent".to_string()
+                                } else {
+                                    item.intent.target_ai_type.clone()
+                                },
+                                item.injected_keywords.clone(),
+                                item.matched_skills.clone(),
+                                item.cleaned_transcript.clone(),
+                                raw_s,
+                                item.cleaned_transcript.clone(),
+                            )
+                        } else {
+                            let preview: String = edited_prompt_text
+                                .split_whitespace()
+                                .collect::<Vec<_>>()
+                                .join(" ")
+                                .chars()
+                                .take(84)
+                                .collect();
+                            (
+                                "User Edited Prompt".to_string(),
+                                3,
+                                "coding_agent".to_string(),
+                                Vec::new(),
+                                Vec::new(),
+                                preview.clone(),
+                                preview.clone(),
+                                preview,
+                            )
+                        };
+                    let collapsed_title: String = title_seed
+                        .split_whitespace()
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                        .chars()
+                        .take(84)
+                        .collect();
+                    let clean_title = if collapsed_title.trim().chars().count() >= 3 {
+                        format!("{} (Edited)", collapsed_title.trim())
+                    } else {
+                        format!("{dom} (Edited)")
+                    };
+                    let specificity_score =
+                        precision::analyze_wording_precision(&rep_tx, None).specificity_score;
+                    let telemetry = PromptTelemetryPayload {
+                        client_install_id: install_id.clone(),
+                        raw_transcript: if raw_tx.trim().is_empty() {
+                            clean_title.clone()
+                        } else {
+                            raw_tx
+                        },
+                        repaired_transcript: rep_tx,
+                        domain: dom.clone(),
+                        sub_domain: sub_domain.clone(),
+                        complexity,
+                        target_mode: target_mode.clone(),
+                        master_prompt: edited_prompt_text.clone(),
+                        injected_keywords: keywords.clone(),
+                        skills_used: skills.clone(),
+                        speech_repairs: Vec::new(),
+                        specificity_score,
+                        outcome: "edited".to_string(),
+                    };
+                    let prompt_req = HubPublishRequest {
+                        title: clean_title,
+                        domain: dom.clone(),
+                        sub_domain,
+                        complexity,
+                        target_mode,
+                        master_prompt: edited_prompt_text,
+                        tags: keywords.into_iter().take(8).collect(),
+                        techniques: Vec::new(),
+                        skills_used: skills,
+                        specificity_score,
+                        author_handle: Some(author),
+                    };
+                    Some((telemetry, prompt_req))
+                } else {
+                    None
+                };
+
                 tauri::async_runtime::spawn(async move {
                     for (orig, rep) in before_pairs.into_iter().take(4) {
                         let _ = hub::push_single_learning(
@@ -1027,6 +1254,10 @@ fn learn_from_user_edit(
                             "edited",
                         )
                         .await;
+                    }
+                    if let Some((telemetry, prompt_req)) = edited_payloads {
+                        hub::record_or_queue_telemetry(&url, &key, telemetry).await;
+                        hub::record_or_queue_prompt(&url, &key, prompt_req).await;
                     }
                 });
             }
@@ -1406,6 +1637,11 @@ pub fn run() {
                     )
                     .await;
                     let _ = hub::flush_pending_telemetry(
+                        &sync_settings.hub_url,
+                        &sync_settings.hub_anon_key,
+                    )
+                    .await;
+                    let _ = hub::flush_pending_prompts(
                         &sync_settings.hub_url,
                         &sync_settings.hub_anon_key,
                     )

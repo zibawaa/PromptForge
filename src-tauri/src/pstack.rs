@@ -846,6 +846,11 @@ pub fn evaluate_all_skills(
         .collect();
 
     let is_video = target_mode == "video_production";
+    let dom_lower = domain.to_lowercase();
+    let is_presentation = target_mode == "presentation"
+        || dom_lower.contains("presentation")
+        || dom_lower.contains("slide");
+    let is_non_coding_mode = is_video || is_presentation;
     let has_bug = contains_any(&query_lower, &["bug", "fix", "crash", "drift", "repro", "jitter", "broken", "fail", "error", "panic"]);
     let has_arch = contains_any(&query_lower, &["design", "system", "engine", "architect", "architecture", "module", "subsystem", "shader", "combat", "mechanic", "feature", "pipeline", "framework"]);
     let has_state = contains_any(&query_lower, &["combat", "parry", "state", "animation", "netcode", "snappy", "fsm", "transition", "workflow"]);
@@ -893,7 +898,7 @@ pub fn evaluate_all_skills(
         let slash_cmd = format!("/{id_l}");
         let forced = query_lower.contains(&slash_cmd);
 
-        let is_video_blocked = is_video
+        let is_mode_blocked = is_non_coding_mode
             && !forced
             && matches!(
                 id_l.as_str(),
@@ -913,6 +918,8 @@ pub fn evaluate_all_skills(
                     | "review-and-ship"
                     | "thermo-nuclear-review"
                     | "typescript-best-practices"
+                    | "code-review"
+                    | "diagnosing-bugs"
                     | "principle-prove-it-works"
                     | "principle-fix-root-causes"
                     | "principle-test-behavior-not-implementation"
@@ -923,14 +930,19 @@ pub fn evaluate_all_skills(
                     | "principle-make-operations-idempotent"
             );
 
-        if is_video_blocked {
+        if is_mode_blocked {
             evaluated.push(Evaluated {
                 skill,
                 plugin,
                 is_candidate: false,
                 forced: false,
                 score: 0,
-                reason: "Skipped: not applicable in Video Director mode".to_string(),
+                reason: if is_video {
+                    "Skipped: not applicable in Video Director mode".to_string()
+                } else {
+                    "Skipped: coding discipline not applicable for presentations/documents"
+                        .to_string()
+                },
             });
             continue;
         }
@@ -1073,10 +1085,10 @@ pub fn evaluate_all_skills(
                 },
             ),
             "interrogate" => (
-                has_review,
+                has_review || is_presentation,
                 28,
-                if has_review {
-                    "Applicable: adversarial audit & challenge signals matched"
+                if has_review || is_presentation {
+                    "Applicable: stress-test assumptions, audience context & narrative clarity"
                 } else {
                     "Skipped: no audit/review signals"
                 },
@@ -1217,10 +1229,10 @@ pub fn evaluate_all_skills(
                 },
             ),
             "sharpen" | "reframe" | "in-your-own-words" => (
-                has_craft || query_lower.split_whitespace().count() <= 14,
+                has_craft || is_presentation || query_lower.split_whitespace().count() <= 14,
                 20,
-                if has_craft || query_lower.split_whitespace().count() <= 14 {
-                    "Applicable: terse or specification-refinement prompt benefits from sharpening"
+                if has_craft || is_presentation || query_lower.split_whitespace().count() <= 14 {
+                    "Applicable: clarifies narrative structure and presentation constraints before drafting"
                 } else {
                     "Skipped: prompt already detailed without refinement modifier"
                 },

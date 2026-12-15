@@ -16,8 +16,8 @@ Turn rough, stuttered speech or plain ideas into high-precision, practitioner-gr
 | Installer | [`PromptForge_0.1.0_x64-setup.exe`](https://github.com/zibawaa/PromptForge/releases/latest/download/PromptForge_0.1.0_x64-setup.exe) |
 | Checksums | [`SHA256SUMS.txt`](https://github.com/zibawaa/PromptForge/releases/latest/download/SHA256SUMS.txt) |
 | Platform | Windows 10 / 11 (`x64`) |
-| Size | `6.46 MiB (6,775,024 bytes)` |
-| SHA-256 | `f11366c82fd0c39f451dc1943771613257b37b3f93cda14a78544b78057f95c0` |
+| Size | `6.50 MiB (6,817,281 bytes)` |
+| SHA-256 | `6a1cb8711ab895ea49f04915770e2b7d0b0827f0f5cd933ea5e54c88cf64fd7b` |
 
 ---
 

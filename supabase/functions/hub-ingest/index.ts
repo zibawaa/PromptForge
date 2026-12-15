@@ -6,7 +6,7 @@ const BUILTIN_PUBLISHABLE_KEY = "sb_publishable_24Kga2XJ7Rbz6RycHUXVeg_NqW8BW-L"
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ARM_KEY_RE = /^(skill|term|popup):[^\u0000-\u001F<>{};"\\]{2,110}$/;
-const DOMAIN_RE = /^[a-z0-9_.-]{2,64}$/;
+const DOMAIN_RE = /^[a-zA-Z0-9][a-zA-Z0-9 _.,&/+-]{1,63}$/;
 const URL_RE = /(?:https?:\/\/|www\.)/i;
 const CONTROL_CHAR_RE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/;
 
@@ -32,12 +32,12 @@ const BLOCKED_FRAGMENTS = [
 ];
 
 const RATE_LIMITS: Record<string, { windowSecs: number; maxHits: number }> = {
-  publish_prompt: { windowSecs: 3600, maxHits: 12 },
+  publish_prompt: { windowSecs: 3600, maxHits: 60 },
   upvote_prompt: { windowSecs: 60, maxHits: 30 },
   record_copy: { windowSecs: 60, maxHits: 30 },
-  upsert_learning: { windowSecs: 3600, maxHits: 80 },
+  upsert_learning: { windowSecs: 3600, maxHits: 240 },
   record_bandit_signal: { windowSecs: 60, maxHits: 120 },
-  record_telemetry: { windowSecs: 3600, maxHits: 120 },
+  record_telemetry: { windowSecs: 3600, maxHits: 180 },
 };
 
 const BANDIT_EVENTS: Record<string, { alpha: number; beta: number }> = {
@@ -47,6 +47,7 @@ const BANDIT_EVENTS: Record<string, { alpha: number; beta: number }> = {
   failed: { alpha: 0.0, beta: 0.9 },
   copied: { alpha: 0.4, beta: 0.0 },
   edited: { alpha: 0.8, beta: 0.0 },
+  generated: { alpha: 0.2, beta: 0.0 },
 };
 
 const ALLOWED_LEARNING_TYPES = new Set([
@@ -212,7 +213,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
   if (action === "publish_prompt") {
     const title = asCleanString(body.title, 160);
-    const domain = asCleanString(body.domain, 64).toLowerCase() || "general";
+    const domain = asCleanString(body.domain, 64) || "general";
     const subDomain = asCleanString(body.sub_domain, 64);
     const targetMode = asCleanString(body.target_mode, 64) || "coding_agent";
     const masterPrompt = asCleanString(body.master_prompt, 24_000);
@@ -235,6 +236,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
     const blocked = checkFields([
       { value: title, rejectUrls: true },
+      { value: domain, rejectUrls: true },
       { value: subDomain, rejectUrls: true },
       { value: authorHandle, rejectUrls: true },
       { value: masterPrompt, rejectUrls: false },

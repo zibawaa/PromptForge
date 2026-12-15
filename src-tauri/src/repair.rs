@@ -261,6 +261,55 @@ const CONTEXT_REPAIR_RULES: &[ContextRule] = &[
         cues: &[],
         reason: "Normalized language name: 'c plus plus' -> 'C++'",
     },
+    // Presentation, document & everyday typo repairs
+    ContextRule {
+        pattern: "record videos",
+        replacement: "recorded videos",
+        cues: &[
+            "presentation", "powerpoint", "slide", "clipchamp", "transcript", "have", "embed",
+            "school", "show",
+        ],
+        reason: "Grammar repair: 'record videos' -> 'recorded videos'",
+    },
+    ContextRule {
+        pattern: "clipchamp microsoft",
+        replacement: "Microsoft Clipchamp",
+        cues: &[],
+        reason: "Product name normalization: 'clipchamp microsoft' -> 'Microsoft Clipchamp'",
+    },
+    ContextRule {
+        pattern: "let the view know",
+        replacement: "let the audience know",
+        cues: &["presentation", "powerpoint", "slide", "play", "ai", "school", "show"],
+        reason: "Context sense fix: 'let the view know' -> 'let the audience know'",
+    },
+    ContextRule {
+        pattern: "powerpoint are",
+        replacement: "PowerPoint is",
+        cues: &[],
+        reason: "Grammar & proper noun normalization: 'powerpoint are' -> 'PowerPoint is'",
+    },
+    ContextRule {
+        pattern: "power point",
+        replacement: "PowerPoint",
+        cues: &[],
+        reason: "Joined product name: 'power point' -> 'PowerPoint'",
+    },
+    ContextRule {
+        pattern: "unqiue",
+        replacement: "unique",
+        cues: &[],
+        reason: "Spelling repair: 'unqiue' -> 'unique'",
+    },
+    ContextRule {
+        pattern: "cant",
+        replacement: "can't",
+        cues: &[
+            "we cant", "i cant", "you cant", "they cant", "cant let", "cant tell", "cant see",
+            "cant show", "cant make",
+        ],
+        reason: "Contraction repair: 'cant' -> 'can't'",
+    },
 ];
 
 /// Pass-by-pass deterministic speech repair:
@@ -846,5 +895,16 @@ mod tests {
         let res = repair_spoken_text("optimize shadow cascade past rendering", Some(&profile), &[]);
         assert!(res.repaired_text.contains("UShadowCascadePass"));
         assert!(res.repairs.iter().any(|r| r.kind == "engine_symbol"));
+    }
+
+    #[test]
+    fn repairs_presentation_grammar_and_common_typos() {
+        let raw = "I have record videos and I have transcripts in clipchamp microsoft, we cant let the view know this is ai so make sure the design of the powerpoint are generic but unqiue";
+        let res = repair_spoken_text(raw, None, &[]);
+        assert!(res.repaired_text.contains("recorded videos"));
+        assert!(res.repaired_text.contains("Microsoft Clipchamp"));
+        assert!(res.repaired_text.contains("can't let the audience know"));
+        assert!(res.repaired_text.contains("PowerPoint is"));
+        assert!(res.repaired_text.contains("unique"));
     }
 }

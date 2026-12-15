@@ -111,6 +111,31 @@ const GITHUB_SKILL_CATALOG: &[GitHubSkillEntry] = &[
         summary: "Distinctive production-grade web UI craftsmanship avoiding generic AI-slop templates.",
     },
     GitHubSkillEntry {
+        id: "pptx",
+        repo: "anthropics/skills",
+        skill_path: "skills/pptx/SKILL.md",
+        stars: 208_153,
+        triggers: &[
+            "powerpoint", "pptx", "presentation", "presentations", "slide", "slides",
+            "slide deck", "pitch deck", "keynote", "google slides", "speaker notes",
+        ],
+        requires_any: &[],
+        domain_hints: &["presentations_docs"],
+        summary: "Structured PowerPoint (.pptx) deck authoring with clean slide geometry, typography hierarchy, and speaker notes.",
+    },
+    GitHubSkillEntry {
+        id: "docx",
+        repo: "anthropics/skills",
+        skill_path: "skills/docx/SKILL.md",
+        stars: 208_153,
+        triggers: &[
+            "docx", "word doc", "word document", "essay", "report", "handout", "proposal",
+        ],
+        requires_any: &[],
+        domain_hints: &["presentations_docs"],
+        summary: "Clean Word (.docx) document formatting, structured headings, and editorial layout.",
+    },
+    GitHubSkillEntry {
         id: "algorithmic-art",
         repo: "anthropics/skills",
         skill_path: "skills/algorithmic-art/SKILL.md",
@@ -775,5 +800,22 @@ mod tests {
             4,
         );
         assert!(pure_video.is_empty());
+    }
+
+    #[test]
+    fn matches_pptx_skill_for_powerpoint_presentations_without_video_noise() {
+        let matched = match_github_skills(
+            "Help me build a PowerPoint presentation using my recorded videos, Clipchamp transcript, and prototype",
+            "presentations_docs",
+            "coding_agent",
+            "claude",
+            None,
+            None,
+            None,
+            3,
+        );
+        assert!(matched.iter().any(|s| s.id == "pptx" && s.repo == "anthropics/skills"));
+        assert!(!matched.iter().any(|s| s.id == "remotion-best-practices"));
+        assert!(!matched.iter().any(|s| s.id == "shader-programming"));
     }
 }

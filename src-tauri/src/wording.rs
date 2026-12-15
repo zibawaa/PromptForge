@@ -191,6 +191,22 @@ fn replace_ci_boundary(haystack: &str, needle: &str, replacement: &str) -> Optio
     if haystack.to_lowercase().contains(&replacement.to_lowercase()) {
         return None;
     }
+    // Avoid duplicating leading modifier words (e.g. "with overlapped Async Compute...")
+    let rep_words: Vec<String> = replacement
+        .split_whitespace()
+        .take(3)
+        .map(|w| w.to_lowercase())
+        .collect();
+    if let Some(first_word) = rep_words.first() {
+        let prev_word = haystack[..mat.start()]
+            .split_whitespace()
+            .last()
+            .unwrap_or("")
+            .to_lowercase();
+        if first_word.len() >= 4 && prev_word == *first_word {
+            return None;
+        }
+    }
     let mut out = String::with_capacity(haystack.len() + replacement.len());
     out.push_str(&haystack[..mat.start()]);
     out.push_str(replacement);
@@ -538,5 +554,19 @@ mod tests {
         assert!(req.selected_skill_ids.iter().any(|s| s == "interrogate"));
         assert!(note.contains("pstack /sharpen"));
         assert!(note.contains("pstack /interrogate"));
+    }
+
+    #[test]
+    fn avoids_duplicating_leading_modifier_word_when_clause_already_expanded() {
+        let domains = classify_domains("Render pipeline with overlapped Async Compute command queues", None);
+        let domain_refs: Vec<&DomainPack> = domains.iter().map(|(d, _)| *d).collect();
+        let (upgraded, _, _) = upgrade_domain_wording(
+            "Render pipeline with overlapped Async Compute command queues",
+            &domain_refs,
+        );
+        assert!(
+            !upgraded.to_lowercase().contains("overlapped overlapped"),
+            "unexpected duplicate prefix in: {upgraded}"
+        );
     }
 }
