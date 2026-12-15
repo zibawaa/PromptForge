@@ -524,15 +524,25 @@ pub async fn synthesize_prompt(
         let _ = write!(completeness_text, " {} {}", att.kind, att.name);
     }
 
-    let completeness = compute_completeness_report(
+    let has_any_brief = req_mut.game_brief.as_ref().is_some_and(has_game_brief)
+        || req_mut.video_brief.is_some()
+        || req_mut.web_brief.as_ref().is_some_and(has_web_brief)
+        || req_mut.presentation_brief.as_ref().is_some_and(has_presentation_brief)
+        || req_mut.bug_brief.as_ref().is_some_and(has_bug_brief);
+
+    let completeness = compute_completeness_report_full(
         &completeness_text,
         primary_domain.id,
         &req_mut.target_mode,
+        &req_mut.target_ai,
         active_profile,
         req_mut.game_brief.as_ref(),
         req_mut.video_brief.as_ref(),
         req_mut.web_brief.as_ref(),
         req_mut.complexity_override,
+        req_mut.enable_web_research,
+        has_any_brief,
+        !req_mut.context_attachments.is_empty(),
         &req_mut.accepted_suggestion_ids,
         &req_mut.dismissed_suggestion_ids,
         open_suggestions.len(),
@@ -1771,7 +1781,7 @@ fn build_domain_counterexamples(domain_id: &str, query_lower: &str) -> Vec<&'sta
 }
 
 /// Evaluates the 6-Pillar 100% Prompt Quality Scale & Roadmap before copying or forging.
-#[allow(clippy::too_many_arguments)]
+#[allow(dead_code, clippy::too_many_arguments)]
 pub fn compute_completeness_report(
     text: &str,
     domain_id: &str,
@@ -1781,6 +1791,46 @@ pub fn compute_completeness_report(
     video_brief: Option<&VideoBrief>,
     web_brief: Option<&WebBrief>,
     complexity_override: Option<u8>,
+    accepted_ids: &[String],
+    dismissed_ids: &[String],
+    open_suggestion_count: usize,
+) -> CompletenessReport {
+    let has_brief = game_brief.is_some_and(has_game_brief)
+        || video_brief.is_some()
+        || web_brief.is_some_and(has_web_brief);
+    compute_completeness_report_full(
+        text,
+        domain_id,
+        target_mode,
+        "claude",
+        profile,
+        game_brief,
+        video_brief,
+        web_brief,
+        complexity_override,
+        true,
+        has_brief,
+        false,
+        accepted_ids,
+        dismissed_ids,
+        open_suggestion_count,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn compute_completeness_report_full(
+    text: &str,
+    domain_id: &str,
+    target_mode: &str,
+    target_ai: &str,
+    profile: Option<&EngineProfile>,
+    game_brief: Option<&GameBrief>,
+    video_brief: Option<&VideoBrief>,
+    web_brief: Option<&WebBrief>,
+    complexity_override: Option<u8>,
+    enable_web_research: bool,
+    has_any_brief: bool,
+    has_attachments: bool,
     accepted_ids: &[String],
     dismissed_ids: &[String],
     open_suggestion_count: usize,
@@ -2296,7 +2346,79 @@ pub fn compute_completeness_report(
     }
 
     let raw_sum: u16 = pillars.iter().map(|p| p.points as u16).sum();
-    let score = raw_sum.clamp(10, 100) as u8;
+    let mut score = raw_sum.clamp(10, 100) as u8;
+
+    // Strict feature-completion accounting: every PromptForge feature raises quality,
+    // and missing a codebase/engine profile caps technical prompts at 9/10 (90%).
+    let mut unticked_features: Vec<String> = Vec::new();
+    let mut cap_reason: Option<String> = None;
+
+    let needs_engine_or_codebase = !is_video && !is_pres && !is_general;
+    if needs_engine_or_codebase && profile.is_none() {
+        unticked_features.push("Engine / Codebase Profile".to_string());
+        if score > 90 {
+            score = 90;
+        }
+        cap_reason = Some(
+            "Stays at 9/10 (90%) — scan a codebase or select an Engine Profile to reach 10/10."
+                .to_string(),
+        );
+    }
+
+    if !has_any_brief && (is_video || is_web || is_pres || domain_id == "game_combat" || domain_id == "debug_perf") {
+        unticked_features.push("Domain Brief".to_string());
+        score = score.saturating_sub(4).max(10);
+    }
+
+    if complexity_override.is_none() {
+        unticked_features.push("Depth Level (01-05)".to_string());
+        if score > 96 {
+            score = 96;
+        }
+    }
+
+    if target_ai.trim().is_empty() || target_ai.eq_ignore_ascii_case("other") {
+        unticked_features.push("Target AI Dialect".to_string());
+        score = score.saturating_sub(3).max(10);
+    }
+
+    if !enable_web_research {
+        unticked_features.push("Web Research".to_string());
+        score = score.saturating_sub(2).max(10);
+    }
+
+    if open_suggestion_count > 0 {
+        unticked_features.push(format!("{} Popup Question{}", open_suggestion_count, if open_suggestion_count == 1 { "" } else { "s" }));
+        if score > 85 {
+            score = 85;
+        }
+        if cap_reason.is_none() {
+            cap_reason = Some(format!(
+                "Answer {} remaining popup question{} to raise quality.",
+                open_suggestion_count,
+                if open_suggestion_count == 1 { "" } else { "s" }
+            ));
+        }
+    } else if !dismissed_ids.is_empty() && accepted_ids.is_empty() {
+        unticked_features.push("Skipped Popup Questions".to_string());
+        score = score.saturating_sub(5).max(10);
+    }
+
+    if !needs_engine_or_codebase && !has_attachments && !has_any_brief {
+        unticked_features.push("Context Files / Brief".to_string());
+        if score > 90 {
+            score = 90;
+        }
+        if cap_reason.is_none() {
+            cap_reason = Some(
+                "Stays at 9/10 (90%) — fill a Domain Brief or attach reference files to reach 10/10."
+                    .to_string(),
+            );
+        }
+    }
+
+    let score_out_of_10 = ((score as f32 / 10.0).floor() as u8).clamp(1, 10);
+
     let tier_label = match score {
         100 => "PERFECT PROMPT",
         85..=99 => "EXPERT SPEC",
@@ -2308,7 +2430,10 @@ pub fn compute_completeness_report(
 
     CompletenessReport {
         score,
+        score_out_of_10,
         tier_label,
+        cap_reason,
+        unticked_features,
         present_slots,
         missing_slots,
         pillars,
@@ -2525,7 +2650,8 @@ mod tests {
         assert!(!rep_incomplete.missing_slots.is_empty());
         assert_eq!(rep_incomplete.pillars.len(), 6);
 
-        let rep_port = compute_completeness_report(
+        // Without a scanned Engine / Codebase profile, technical prompts cap cleanly at 90% (9/10)
+        let rep_port_no_engine = compute_completeness_report(
             "Optimize our Rust PC port for native 60 FPS without upscaling and measure with flamegraph",
             "engine_systems",
             "coding_agent",
@@ -2533,14 +2659,39 @@ mod tests {
             None,
             None,
             None,
-            None,
+            Some(5),
             &[],
             &[],
             0,
         );
-        assert_eq!(rep_port.score, 100);
-        assert_eq!(rep_port.tier_label, "PERFECT PROMPT");
-        assert!(rep_port.missing_slots.is_empty());
+        assert_eq!(rep_port_no_engine.score, 90);
+        assert_eq!(rep_port_no_engine.score_out_of_10, 9);
+        assert!(rep_port_no_engine.cap_reason.is_some());
+
+        // With an Engine / Codebase profile + explicit depth + zero open popups, reaches 100% (10/10)
+        let dummy_profile = EngineProfile {
+            id: "ue5-test".to_string(),
+            name: "RustPort".to_string(),
+            ..Default::default()
+        };
+        let rep_port_full = compute_completeness_report(
+            "Optimize our Rust PC port for native 60 FPS without upscaling and measure with flamegraph",
+            "engine_systems",
+            "coding_agent",
+            Some(&dummy_profile),
+            None,
+            None,
+            None,
+            Some(5),
+            &[],
+            &[],
+            0,
+        );
+        assert_eq!(rep_port_full.score, 100);
+        assert_eq!(rep_port_full.score_out_of_10, 10);
+        assert_eq!(rep_port_full.tier_label, "PERFECT PROMPT");
+        assert!(rep_port_full.cap_reason.is_none());
+        assert!(rep_port_full.missing_slots.is_empty());
 
         let sanitized = sanitize_video_negative_language(
             "Keep camera moving with no blur and avoid flicker on wet neon surfaces",
@@ -2785,7 +2936,7 @@ mod tests {
         assert!(pres_partial.score < 100);
         assert_ne!(pres_partial.tier_label, "PERFECT PROMPT");
 
-        let pres_full = compute_completeness_report(
+        let pres_capped = compute_completeness_report(
             "I am in a play for my school, make a 9-slide 6-minute PowerPoint presentation from my Clipchamp transcript with natural speaker notes, custom understated typography without AI filler, and playback transition cues for our prototype demo",
             "presentations_docs",
             "coding_agent",
@@ -2803,8 +2954,40 @@ mod tests {
             &[],
             0,
         );
+        // Without a Domain Brief, Depth, or attached files, score stays capped at 9/10 (90%)
+        assert_eq!(pres_capped.score, 90);
+        assert_eq!(pres_capped.score_out_of_10, 9);
+        assert!(pres_capped.cap_reason.is_some());
+        assert!(pres_capped.pillars.iter().all(|p| p.passed));
+
+        // When all features (Depth, Brief/Files, Target AI, Web Research, Popups) are ticked, reaches 10/10 (100%)
+        let pres_full = compute_completeness_report_full(
+            "I am in a play for my school, make a 9-slide 6-minute PowerPoint presentation from my Clipchamp transcript with natural speaker notes, custom understated typography without AI filler, and playback transition cues for our prototype demo",
+            "presentations_docs",
+            "presentation",
+            "claude",
+            None,
+            None,
+            None,
+            None,
+            Some(4),
+            true,
+            true,
+            true,
+            &[
+                "pres_slide_count".to_string(),
+                "pres_speaker_notes".to_string(),
+                "pres_anti_ai_style".to_string(),
+                "pres_media_cues".to_string(),
+            ],
+            &[],
+            0,
+        );
         assert_eq!(pres_full.score, 100);
+        assert_eq!(pres_full.score_out_of_10, 10);
         assert_eq!(pres_full.tier_label, "PERFECT PROMPT");
+        assert!(pres_full.cap_reason.is_none());
+        assert!(pres_full.unticked_features.is_empty());
         assert!(pres_full.pillars.iter().all(|p| p.passed));
         assert_eq!(pres_full.questions_visited, 4);
         assert_eq!(pres_full.questions_total, 4);

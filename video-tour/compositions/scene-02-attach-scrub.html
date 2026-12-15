@@ -1,0 +1,497 @@
+<template>
+  <style>
+    #root {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      font-family: "Inter", sans-serif;
+      color: #ebebeb;
+    }
+    .s2-bg {
+      position: absolute;
+      inset: 0;
+      background: #0a0a0a;
+    }
+    .s2-stage {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      padding: 36px 56px 40px;
+      gap: 22px;
+    }
+    .s2-topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid #2b2b2b;
+      padding-bottom: 18px;
+    }
+    .s2-brand {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+    .s2-brand img {
+      width: 40px;
+      height: 40px;
+      display: block;
+      border: 1px solid #3a3a3a;
+    }
+    .s2-brand-name {
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 28px;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+    }
+    .s2-step-tag {
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 24px;
+      letter-spacing: 0.08em;
+      color: #b5b5b5;
+      border: 1px solid #383838;
+      background: #161616;
+      padding: 7px 16px;
+    }
+    .s2-score-rail {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      border: 1px solid #4e4e4e;
+      background: #161616;
+      padding: 10px 22px;
+    }
+    .s2-score-label {
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 22px;
+      letter-spacing: 0.08em;
+      color: #9c9c9c;
+    }
+    .s2-score-num {
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 32px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      min-width: 84px;
+      text-align: right;
+    }
+    .s2-score-track {
+      width: 180px;
+      height: 14px;
+      background: #0a0a0a;
+      border: 1px solid #3a3a3a;
+      overflow: hidden;
+    }
+    .s2-score-fill {
+      width: 100%;
+      height: 100%;
+      background: #ebebeb;
+      transform-origin: left center;
+    }
+    .s2-headline-row {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+    }
+    .s2-headline {
+      font-size: 54px;
+      font-weight: 700;
+      letter-spacing: -0.03em;
+    }
+    .s2-sub-kicker {
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 23px;
+      letter-spacing: 0.08em;
+      color: #9c9c9c;
+    }
+    .s2-sheet {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      border: 1px solid #3c3c3c;
+      background: #161616;
+      position: relative;
+    }
+    .s2-dropzone {
+      padding: 26px 34px;
+      border-bottom: 1px solid #2b2b2b;
+      background: #0e0e0e;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .s2-drop-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 22px;
+      letter-spacing: 0.08em;
+      color: #9c9c9c;
+    }
+    .s2-drop-box {
+      border: 2px dashed #4a4a4a;
+      background: #141414;
+      padding: 24px 30px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      min-height: 104px;
+    }
+    .s2-drop-hint {
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 24px;
+      color: #9c9c9c;
+      letter-spacing: 0.06em;
+    }
+    .s2-chip-row {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      opacity: 0;
+    }
+    .s2-att-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 14px;
+      border: 2px solid #ebebeb;
+      background: #161616;
+      padding: 12px 22px;
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 25px;
+      color: #ebebeb;
+    }
+    .s2-chip-kind {
+      color: #9c9c9c;
+    }
+    .s2-chip-scrub {
+      background: #ebebeb;
+      color: #0a0a0a;
+      font-weight: 700;
+      padding: 4px 12px;
+      font-size: 21px;
+    }
+    .s2-scrub-banner {
+      border-bottom: 2px solid #ebebeb;
+      background: #0a0a0a;
+      padding: 24px 34px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      opacity: 0;
+    }
+    .s2-scrub-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 28px;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      color: #ebebeb;
+    }
+    .s2-scrub-diff {
+      display: flex;
+      align-items: center;
+      gap: 24px;
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 25px;
+      background: #161616;
+      border: 1px solid #3a3a3a;
+      padding: 16px 24px;
+    }
+    .s2-secret-raw {
+      color: #828282;
+      text-decoration: line-through;
+    }
+    .s2-secret-arrow {
+      color: #b5b5b5;
+    }
+    .s2-secret-mask {
+      background: #ebebeb;
+      color: #0a0a0a;
+      font-weight: 700;
+      padding: 4px 14px;
+    }
+    .s2-lint-area {
+      flex: 1;
+      padding: 24px 34px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 18px;
+      background: #151515;
+    }
+    .s2-token-rail {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 24px;
+      letter-spacing: 0.06em;
+    }
+    .s2-token-pills {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+    .s2-pill {
+      border: 1px solid #4e4e4e;
+      background: #0a0a0a;
+      padding: 8px 18px;
+      color: #ebebeb;
+      font-variant-numeric: tabular-nums;
+    }
+    .s2-pill-dim {
+      border: 1px solid #2f2f2f;
+      background: #0e0e0e;
+      padding: 8px 16px;
+      color: #b5b5b5;
+    }
+    .s2-lint-card {
+      border: 2px solid #4e4e4e;
+      background: #0e0e0e;
+      padding: 22px 28px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 24px;
+    }
+    .s2-lint-text {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .s2-lint-title {
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 28px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      color: #ebebeb;
+    }
+    .s2-lint-desc {
+      font-size: 25px;
+      color: #b5b5b5;
+    }
+    .s2-resolve-btn {
+      border: 2px solid #ebebeb;
+      background: #0a0a0a;
+      color: #ebebeb;
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 24px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      padding: 14px 28px;
+      flex-shrink: 0;
+    }
+    .s2-drag-file {
+      position: absolute;
+      left: 0;
+      top: 0;
+      z-index: 22;
+      border: 2px solid #ebebeb;
+      background: #ebebeb;
+      color: #0a0a0a;
+      padding: 14px 24px;
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 24px;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      pointer-events: none;
+      opacity: 0;
+    }
+    .s2-cursor {
+      position: absolute;
+      left: 0;
+      top: 0;
+      width: 42px;
+      height: 42px;
+      z-index: 30;
+      pointer-events: none;
+    }
+    .s2-ring {
+      position: absolute;
+      left: 0;
+      top: 0;
+      width: 56px;
+      height: 56px;
+      border: 2px solid #ebebeb;
+      border-radius: 50%;
+      z-index: 25;
+      pointer-events: none;
+      opacity: 0;
+    }
+  </style>
+
+  <div id="root" data-composition-id="scene02" data-width="1920" data-height="1080">
+    <div class="s2-bg" data-layout-ignore></div>
+
+    <div class="s2-stage">
+      <div class="s2-topbar">
+        <div class="s2-brand">
+          <img src="assets/icons/brand.png" alt="PromptForge" />
+          <span class="s2-brand-name">PROMPTFORGE v0.3</span>
+          <span class="s2-step-tag" data-layout-ignore>02 // ATTACH &amp; SCRUB</span>
+        </div>
+        <div class="s2-score-rail">
+          <span class="s2-score-label" data-layout-ignore>PROMPT QUALITY</span>
+          <div class="s2-score-track">
+            <div class="s2-score-fill" id="s2-qfill"></div>
+          </div>
+          <span class="s2-score-num" id="s2-qnum">52%</span>
+        </div>
+      </div>
+
+      <div class="s2-headline-row">
+        <h1 class="s2-headline">Drop files. Scrub secrets locally.</h1>
+        <span class="s2-sub-kicker" data-layout-ignore>.SRT · .LOG · CODE · ZERO CLOUD LEAK</span>
+      </div>
+
+      <div class="s2-sheet">
+        <div class="s2-dropzone">
+          <div class="s2-drop-head" data-layout-ignore>
+            <span>ATTACHED CONTEXT FILES · GROUNDED BEFORE SYNTHESIS</span>
+            <span>DRAG &amp; DROP SUPPORTED</span>
+          </div>
+          <div class="s2-drop-box" id="s2-drop-box">
+            <span class="s2-drop-hint" id="s2-drop-hint" data-layout-ignore>DROP .SRT / .VTT / .LOG / CODE FILES</span>
+            <div class="s2-chip-row" id="s2-chip-row">
+              <span class="s2-att-chip" data-layout-ignore>
+                <span class="s2-chip-kind">LOG</span>
+                <span>ue5_parry_crash.log</span>
+                <span class="s2-chip-kind">~310t</span>
+                <span class="s2-chip-scrub">2 SCRUBBED</span>
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <div class="s2-scrub-banner" id="s2-scrub-banner">
+          <div class="s2-scrub-top">
+            <span>[!] SECRET SCRUBBER · 2 ITEMS REDACTED LOCALLY</span>
+            <span style="color: #9c9c9c; font-weight: 500;" data-layout-ignore>API_KEY (1) · EMAIL (1)</span>
+          </div>
+          <div class="s2-scrub-diff" data-layout-ignore>
+            <span class="s2-secret-raw">sk_live_98xK2... · dev@studio.io</span>
+            <span class="s2-secret-arrow">-></span>
+            <span class="s2-secret-mask">[REDACTED:API_KEY]</span>
+            <span class="s2-secret-mask">[REDACTED:EMAIL]</span>
+          </div>
+        </div>
+
+        <div class="s2-lint-area">
+          <div class="s2-token-rail" data-layout-ignore>
+            <div class="s2-token-pills">
+              <span style="color: #9c9c9c;">TOKEN BUDGET:</span>
+              <span class="s2-pill" id="s2-tok-pill">~465 TOKENS</span>
+              <span class="s2-pill-dim">OPTIMAL TIER</span>
+              <span class="s2-pill-dim">CLAUDE (XML)</span>
+            </div>
+            <span id="s2-lint-status" style="color: #ebebeb; font-weight: 700;">LINT: 1 FLAG</span>
+          </div>
+
+          <div class="s2-lint-card" id="s2-lint-card">
+            <div class="s2-lint-text">
+              <span class="s2-lint-title" id="s2-lint-title">[WARN] MISSING CRASH INVARIANT</span>
+              <span class="s2-lint-desc" id="s2-lint-desc" data-layout-ignore>Lock UParryComponent::Tick null-guard &amp; automated repro test.</span>
+            </div>
+            <div class="s2-resolve-btn" id="s2-resolve-btn" data-layout-ignore>RESOLVE</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="s2-drag-file" id="s2-drag-file" data-layout-ignore>LOG · ue5_parry_crash.log</div>
+    <div class="s2-ring" id="s2-ring" data-layout-ignore></div>
+    <svg class="s2-cursor" id="s2-cursor" viewBox="0 0 36 36" fill="none" data-layout-ignore>
+      <path d="M5 3L5 30L12.5 22.5L18 33L22.5 31L17 20.5L28 20.5L5 3Z" fill="#EBEBEB" stroke="#0A0A0A" stroke-width="2.5" stroke-linejoin="miter" />
+    </svg>
+  </div>
+
+  <script>
+    const s2Root = document.querySelector('[data-composition-id="scene02"]');
+    function s2Hit(sel, fx = 0.5, fy = 0.5) {
+      const rr = s2Root.getBoundingClientRect();
+      const el = s2Root.querySelector(sel);
+      const br = el.getBoundingClientRect();
+      const px = (br.left - rr.left) + br.width * fx;
+      const py = (br.top - rr.top) + br.height * fy;
+      return { x: Math.round(px - 6), y: Math.round(py - 4), rx: Math.round(px - 28), ry: Math.round(py - 28) };
+    }
+    const pDrop = s2Hit("#s2-drop-box", 0.36, 0.5);
+    const pResolve = s2Hit("#s2-resolve-btn", 0.5, 0.5);
+
+    gsap.set("#s2-qfill", { scaleX: 0.52 });
+    gsap.set("#s2-chip-row", { opacity: 0, x: 24 });
+    gsap.set("#s2-scrub-banner", { opacity: 0, y: 12 });
+    gsap.set("#s2-ring", { opacity: 0, scale: 0.2 });
+    gsap.set("#s2-drag-file", { x: 1460, y: 185, opacity: 0, rotation: -3 });
+    gsap.set("#s2-cursor", { x: 1580, y: 215, opacity: 1 });
+
+    const tl = gsap.timeline({ paused: true });
+
+    // Drag ue5_parry_crash.log dead-center into #s2-drop-box (global 9.1s = local 1.6s)
+    tl.fromTo("#s2-drag-file", { x: 1480, y: 185, opacity: 0, rotation: -4 }, { x: 1410, y: 195, opacity: 1, rotation: -2, duration: 0.35, ease: "power3.out" }, 0.4);
+    tl.to("#s2-cursor", { x: 1495, y: 222, duration: 0.35, ease: "power3.out" }, 0.4);
+
+    tl.to("#s2-drag-file", { x: pDrop.x - 85, y: pDrop.y - 26, rotation: 0, duration: 0.78, ease: "power3.inOut" }, 0.78);
+    tl.to("#s2-cursor", { x: pDrop.x, y: pDrop.y, duration: 0.78, ease: "power3.inOut" }, 0.78);
+    tl.fromTo("#s2-drop-box", { borderColor: "#4A4A4A" }, { borderColor: "#EBEBEB", duration: 0.25 }, 1.2);
+
+    // 1.60s: File drop!
+    tl.to("#s2-drag-file", { opacity: 0, scale: 0.9, duration: 0.14, ease: "power2.in" }, 1.58);
+    tl.fromTo("#s2-ring", { x: pDrop.rx, y: pDrop.ry, scale: 0.2, opacity: 0.95 }, { scale: 1.9, opacity: 0, duration: 0.36, ease: "power3.out", immediateRender: false }, 1.6);
+    tl.fromTo("#s2-drop-hint", { opacity: 1 }, { opacity: 0.45, duration: 0.2 }, 1.6);
+    tl.fromTo("#s2-chip-row", { opacity: 0, x: 24 }, { opacity: 1, x: 0, duration: 0.28, ease: "power4.out" }, 1.64);
+    tl.to("#s2-drop-box", { borderColor: "#4A4A4A", duration: 0.3 }, 1.9);
+
+    // 2.25s: Secret Scrubber Alert
+    tl.fromTo("#s2-scrub-banner", { opacity: 0, y: 14 }, { opacity: 1, y: 0, duration: 0.3, ease: "power4.out" }, 2.25);
+
+    // 3.85s -> 4.86s: Cursor lands dead-center ON RESOLVE button, hovers visibly 0.22s, then clicks at 5.10s!
+    tl.to("#s2-cursor", { x: pResolve.x, y: pResolve.y, duration: 1.0, ease: "power3.inOut" }, 3.85);
+    tl.fromTo("#s2-resolve-btn", { backgroundColor: "#0A0A0A", color: "#EBEBEB" }, { backgroundColor: "#EBEBEB", color: "#0A0A0A", duration: 0.14 }, 4.86);
+
+    tl.fromTo("#s2-cursor", { scale: 1 }, { scale: 0.84, duration: 0.07, yoyo: true, repeat: 1, ease: "power2.inOut", immediateRender: false }, 5.08);
+    tl.fromTo("#s2-resolve-btn", { scale: 1 }, { scale: 0.94, duration: 0.08, yoyo: true, repeat: 1 }, 5.08);
+    tl.fromTo("#s2-ring", { x: pResolve.rx, y: pResolve.ry, scale: 0.2, opacity: 0.95 }, { scale: 1.9, opacity: 0, duration: 0.38, ease: "power3.out", immediateRender: false }, 5.1);
+
+    const lintStatusEl = document.getElementById("s2-lint-status");
+    const lintTitleEl = document.getElementById("s2-lint-title");
+    const lintDescEl = document.getElementById("s2-lint-desc");
+    const resolveBtnEl = document.getElementById("s2-resolve-btn");
+    const qnumEl = document.getElementById("s2-qnum");
+    const stateObj = { q: 52, resolved: 0 };
+
+    tl.fromTo(
+      stateObj,
+      { q: 52, resolved: 0 },
+      {
+        q: 60,
+        resolved: 1,
+        duration: 0.6,
+        ease: "power3.out",
+        onUpdate: () => {
+          qnumEl.textContent = `${Math.round(stateObj.q)}%`;
+          if (stateObj.resolved >= 0.25) {
+            lintStatusEl.textContent = "LINT: 0 CONTRADICTIONS ✓";
+            lintTitleEl.textContent = "[✓] STACK INVARIANT LOCKED";
+            lintDescEl.textContent = "Null-guard + automated UParryComponent::Tick repro test embedded.";
+            resolveBtnEl.textContent = "RESOLVED ✓";
+          } else {
+            lintStatusEl.textContent = "LINT: 1 FLAG";
+            lintTitleEl.textContent = "[WARN] MISSING CRASH INVARIANT";
+            lintDescEl.textContent = "Lock UParryComponent::Tick null-guard & automated repro test.";
+            resolveBtnEl.textContent = "RESOLVE";
+          }
+        },
+      },
+      5.15
+    );
+    tl.fromTo("#s2-qfill", { scaleX: 0.52 }, { scaleX: 0.60, duration: 0.6, ease: "power3.out" }, 5.15);
+    tl.fromTo("#s2-lint-card", { borderColor: "#4E4E4E" }, { borderColor: "#EBEBEB", duration: 0.3 }, 5.2);
+
+    tl.to({}, { duration: 7.0 }, 0);
+    window.__timelines["scene02"] = tl;
+  </script>
+</template>

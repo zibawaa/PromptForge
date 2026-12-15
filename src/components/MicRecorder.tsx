@@ -295,25 +295,27 @@ export const MicRecorder: React.FC<MicRecorderProps> = ({
             <span>SIDETONE · {monitorEnabled ? "ON" : "OFF"}</span>
           </button>
 
-          <div className="flex items-center gap-2 border border-[var(--line)] px-2.5 py-1">
-            <span className="font-mono text-[10px] tracking-[0.08em] text-[var(--ink-3)] uppercase">
-              VOL
-            </span>
-            <input
-              type="range"
-              min={0}
-              max={100}
-              value={Math.round(monitorVolume * 100)}
-              onChange={(e) =>
-                onChangeMonitor(monitorEnabled, Number(e.target.value) / 100)
-              }
-              aria-label="Monitor volume"
-              className="w-16"
-            />
-            <span className="w-7 text-right font-mono text-[10px] tabular-nums text-[var(--ink-2)]">
-              {Math.round(monitorVolume * 100)}%
-            </span>
-          </div>
+          {(monitorEnabled || isPreviewingMic) && (
+            <div className="flex items-center gap-2 border border-[var(--line)] px-2.5 py-1">
+              <span className="font-mono text-[10px] tracking-[0.08em] text-[var(--ink-3)] uppercase">
+                VOL
+              </span>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                value={Math.round(monitorVolume * 100)}
+                onChange={(e) =>
+                  onChangeMonitor(monitorEnabled, Number(e.target.value) / 100)
+                }
+                aria-label="Monitor volume"
+                className="w-16"
+              />
+              <span className="w-7 text-right font-mono text-[10px] tabular-nums text-[var(--ink-2)]">
+                {Math.round(monitorVolume * 100)}%
+              </span>
+            </div>
+          )}
 
           <button
             type="button"

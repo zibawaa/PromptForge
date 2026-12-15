@@ -42,6 +42,7 @@ interface PromptOutputProps {
   onForgeCorrection?: (feedback: string) => void;
   onSwitchDomain?: (domainId: string) => void;
   onOpenRoadmapQuestion?: (pillar: QualityPillar) => void;
+  onOpenEngineTab?: () => void;
   openSuggestionsCount?: number;
   onFeedback?: (worked: boolean) => void;
 }
@@ -120,16 +121,20 @@ export const PromptOutput: React.FC<PromptOutputProps> = ({
   onForgeCorrection,
   onSwitchDomain,
   onOpenRoadmapQuestion,
+  onOpenEngineTab,
   openSuggestionsCount = 0,
   onFeedback,
 }) => {
   const [activeTab, setActiveTab] = useState<OutputTab>("master");
   const [copied, setCopied] = useState(false);
   const [feedbackSent, setFeedbackSent] = useState<"good" | "bad" | null>(null);
+  const [confirmingDb, setConfirmingDb] = useState(false);
   const [newKw, setNewKw] = useState("");
   const [refineText, setRefineText] = useState("");
   const [correctionOpen, setCorrectionOpen] = useState(false);
   const [correctionText, setCorrectionText] = useState("");
+  const [showTerms, setShowTerms] = useState(false);
+  const [showGithubSkills, setShowGithubSkills] = useState(false);
   const [showSkillEval, setShowSkillEval] = useState(false);
   const [copiedSkillId, setCopiedSkillId] = useState<string | null>(null);
   const [showResearch, setShowResearch] = useState(false);
@@ -145,6 +150,7 @@ export const PromptOutput: React.FC<PromptOutputProps> = ({
     }
     setDisabledIds(initial);
     setFeedbackSent(null);
+    setConfirmingDb(false);
     setIsEditingPrompt(false);
     setEditedPromptText("");
     setLearnedEditCount(null);
@@ -233,53 +239,48 @@ export const PromptOutput: React.FC<PromptOutputProps> = ({
     <section className="space-y-4">
       {/* Output Document Sheet */}
       <div className="border border-[var(--line)] bg-[#161616]">
-        {/* Architectural Telemetry Header */}
-        <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[var(--line)] px-5 py-4">
-          <div className="space-y-1">
-            <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] tracking-[0.08em] uppercase">
-              {onSwitchDomain ? (
-                <select
-                  aria-label="Override detected prompt domain"
-                  title="Wrong domain? Switch and re-forge immediately"
-                  disabled={isSynthesizing}
-                  value={
-                    DOMAIN_SWITCH_OPTIONS.find(
-                      (opt) =>
-                        opt.name.toLowerCase() ===
-                          result.intent.detected_domain.toLowerCase() ||
-                        opt.id === result.intent.detected_domain.toLowerCase()
-                    )?.id ?? "general_adaptive"
-                  }
-                  onChange={(e) => onSwitchDomain(e.target.value)}
-                  className="border border-[var(--line-strong)] bg-[#0A0A0A] px-2 py-0.5 font-mono text-[11px] text-[#EBEBEB] uppercase outline-none hover:border-[#EBEBEB] focus:border-[#EBEBEB]"
-                >
-                  {DOMAIN_SWITCH_OPTIONS.map((opt) => (
-                    <option key={opt.id} value={opt.id} className="bg-[#0A0A0A]">
-                      {opt.name}
-                    </option>
-                  ))}
-                </select>
-              ) : (
-                <span className="border border-[var(--line-strong)] px-2 py-0.5 text-[#EBEBEB]">
-                  {result.intent.detected_domain}
-                </span>
-              )}
-              {result.intent.sub_domain && (
-                <span className="text-[var(--ink-2)]">
-                  / {result.intent.sub_domain}
-                </span>
-              )}
-              <span className="border border-[var(--line)] px-2 py-0.5 tabular-nums text-[var(--ink-2)]">
-                DEPTH 0{lvl}/05
+        {/* Minimal Architectural Header */}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--line)] px-5 py-3">
+          <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] tracking-[0.08em] uppercase">
+            {onSwitchDomain ? (
+              <select
+                aria-label="Override detected prompt domain"
+                title="Switch detected domain and re-forge"
+                disabled={isSynthesizing}
+                value={
+                  DOMAIN_SWITCH_OPTIONS.find(
+                    (opt) =>
+                      opt.name.toLowerCase() ===
+                        result.intent.detected_domain.toLowerCase() ||
+                      opt.id === result.intent.detected_domain.toLowerCase()
+                  )?.id ?? "general_adaptive"
+                }
+                onChange={(e) => onSwitchDomain(e.target.value)}
+                className="border border-[var(--line-strong)] bg-[#0A0A0A] px-2 py-0.5 font-mono text-[11px] text-[#EBEBEB] uppercase outline-none hover:border-[#EBEBEB] focus:border-[#EBEBEB]"
+              >
+                {DOMAIN_SWITCH_OPTIONS.map((opt) => (
+                  <option key={opt.id} value={opt.id} className="bg-[#0A0A0A]">
+                    {opt.name}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <span className="border border-[var(--line-strong)] px-2 py-0.5 text-[#EBEBEB]">
+                {result.intent.detected_domain}
               </span>
-            </div>
-            <p className="text-xs text-[var(--ink-3)]">
-              {result.intent.complexity_rationale}
-            </p>
+            )}
+            <span className="border border-[var(--line)] px-2 py-0.5 tabular-nums text-[var(--ink-2)]">
+              DEPTH 0{lvl}/05
+            </span>
+            {result.lint_report && (
+              <span className="tabular-nums text-[var(--ink-3)]">
+                ~{result.lint_report.prompt_tokens}T
+              </span>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
-            {result.matched_skills.map((skillId) => (
+            {result.matched_skills.slice(0, 3).map((skillId) => (
               <span
                 key={skillId}
                 className="border border-[var(--line)] bg-[#0A0A0A] px-2 py-0.5 font-mono text-[10px] tracking-[0.06em] text-[var(--ink-2)]"
@@ -287,278 +288,256 @@ export const PromptOutput: React.FC<PromptOutputProps> = ({
                 /{skillId}
               </span>
             ))}
+            {result.matched_skills.length > 3 && (
+              <span className="font-mono text-[10px] text-[var(--ink-3)]">
+                +{result.matched_skills.length - 3}
+              </span>
+            )}
           </div>
         </div>
 
         {/* Secret Scrubber Alert Banner */}
         {result.scrub_report?.had_secrets && (
-          <div className="border-b border-[#EBEBEB] bg-[#0A0A0A] px-5 py-2.5 font-mono text-[10.5px] text-[#EBEBEB]">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="font-medium tracking-[0.1em] uppercase">
-                [!] SECRET SCRUBBER: {result.scrub_report.total_redactions} SENSITIVE ITEM
-                {result.scrub_report.total_redactions === 1 ? "" : "S"} REDACTED LOCALLY BEFORE
-                OUTPUT &amp; TELEMETRY
-              </span>
-              <span className="text-[var(--ink-3)] uppercase">
-                {result.scrub_report.findings
-                  .map((f) => `${f.category} (${f.count})`)
-                  .join(" · ")}
-              </span>
-            </div>
+          <div className="border-b border-[#EBEBEB] bg-[#0A0A0A] px-5 py-2 font-mono text-[10px] text-[#EBEBEB] uppercase">
+            [!] REDACTED {result.scrub_report.total_redactions} SECRET
+            {result.scrub_report.total_redactions === 1 ? "" : "S"} LOCALLY (
+            {result.scrub_report.findings.map((f) => f.category).join(" · ")})
           </div>
         )}
 
-        {/* Token Budget & Contradiction Linter Strip */}
-        {result.lint_report && (
-          <div className="space-y-2 border-b border-[var(--line)] bg-[#0A0A0A]/45 px-5 py-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] tracking-[0.1em] uppercase">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-[var(--ink-3)]">TOKEN BUDGET:</span>
-                <span className="border border-[var(--line-strong)] bg-[#161616] px-2 py-0.5 tabular-nums text-[#EBEBEB]">
-                  ~{result.lint_report.prompt_tokens} TOKENS
+        {/* Contradiction Linter Strip (shown only when issues exist) */}
+        {result.lint_report && result.lint_report.issues.length > 0 && (
+          <div className="space-y-1.5 border-b border-[var(--line)] bg-[#0A0A0A]/45 px-5 py-2.5">
+            {result.lint_report.issues.map((issue) => (
+              <div
+                key={issue.id}
+                className="flex flex-wrap items-center justify-between gap-2 border border-[var(--line-strong)] bg-[#161616] px-3 py-1.5 text-[11px]"
+              >
+                <span className="font-mono text-[10px] text-[#EBEBEB] uppercase">
+                  [{issue.severity}] {issue.title}
                 </span>
-                <span className="border border-[var(--line)] bg-[#0A0A0A] px-2 py-0.5 text-[var(--ink-2)]">
-                  {result.lint_report.budget_tier}
-                </span>
-                <span className="tabular-nums text-[var(--ink-3)]">
-                  INPUT ~{result.lint_report.input_tokens} → FORGED ~
-                  {result.lint_report.prompt_tokens} ({result.lint_report.prompt_chars} CHARS)
-                </span>
+                <button
+                  type="button"
+                  disabled={isSynthesizing}
+                  onClick={() => onRefine(issue.resolution_hint)}
+                  className="shrink-0 border border-[var(--line-strong)] bg-[#0A0A0A] px-2 py-0.5 font-mono text-[9.5px] text-[#EBEBEB] uppercase hover:bg-[#EBEBEB] hover:text-[#0A0A0A] disabled:opacity-35"
+                >
+                  RESOLVE
+                </button>
               </div>
-              <span className="text-[var(--ink-2)]">
-                {result.lint_report.issues.length === 0
-                  ? "LINT: 0 CONTRADICTIONS"
-                  : `LINT: ${result.lint_report.issues.length} FLAG${result.lint_report.issues.length === 1 ? "" : "S"}`}
-              </span>
-            </div>
+            ))}
+          </div>
+        )}
 
-            {result.lint_report.issues.length > 0 && (
-              <div className="space-y-1.5">
-                {result.lint_report.issues.map((issue) => (
-                  <div
-                    key={issue.id}
-                    className="flex flex-wrap items-center justify-between gap-2 border border-[var(--line-strong)] bg-[#161616] px-3 py-2 text-[11px]"
+        {/* Compact Prompt Quality Scale (0-10 / 0-100%) */}
+        {result.completeness && (() => {
+          const comp = result.completeness;
+          const outOf10 =
+            typeof comp.score_out_of_10 === "number" && comp.score_out_of_10 > 0
+              ? comp.score_out_of_10
+              : Math.max(1, Math.min(10, Math.floor(comp.score / 10)));
+          const unticked = comp.unticked_features ?? [];
+          return (
+            <div className="space-y-2.5 border-b border-[var(--line)] bg-[#0A0A0A]/55 px-5 py-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] tracking-[0.12em] uppercase">
+                  <span className="text-[var(--ink-2)]">QUALITY:</span>
+                  <span
+                    className={`border px-2 py-0.5 tabular-nums font-medium ${
+                      comp.score >= 100
+                        ? "border-[#EBEBEB] bg-[#EBEBEB] text-[#0A0A0A]"
+                        : "border-[var(--line-strong)] bg-[#161616] text-[#EBEBEB]"
+                    }`}
                   >
-                    <div className="min-w-0 space-y-0.5">
-                      <div className="font-mono text-[10px] font-medium tracking-[0.08em] text-[#EBEBEB] uppercase">
-                        [{issue.severity}] {issue.title}
-                      </div>
-                      <p className="text-[11px] text-[var(--ink-2)]">{issue.detail}</p>
-                    </div>
-                    <button
-                      type="button"
-                      disabled={isSynthesizing}
-                      onClick={() => onRefine(issue.resolution_hint)}
-                      className="shrink-0 border border-[var(--line-strong)] bg-[#0A0A0A] px-2.5 py-1 font-mono text-[9.5px] text-[#EBEBEB] uppercase hover:bg-[#EBEBEB] hover:text-[#0A0A0A] disabled:opacity-35"
-                    >
-                      RESOLVE
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* 6-Pillar 100% Prompt Quality Scale & Interactive Roadmap */}
-        {result.completeness && (
-          <div className="space-y-3 border-b border-[var(--line)] bg-[#0A0A0A]/55 px-5 py-3.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] tracking-[0.12em] uppercase">
-                <span className="text-[var(--ink-2)]">PROMPT QUALITY SCALE:</span>
-                <span
-                  className={`border px-2 py-0.5 tabular-nums font-medium ${
-                    result.completeness.score >= 100
-                      ? "border-[#EBEBEB] bg-[#EBEBEB] text-[#0A0A0A]"
-                      : "border-[var(--line-strong)] bg-[#161616] text-[#EBEBEB]"
-                  }`}
-                >
-                  {result.completeness.score}%
-                </span>
-                {result.completeness.tier_label && (
-                  <span className="border border-[var(--line)] bg-[#161616] px-2 py-0.5 text-[#EBEBEB]">
-                    {result.completeness.tier_label}
+                    {outOf10}/10 · {comp.score}%
                   </span>
-                )}
-                {result.completeness.pillars && result.completeness.pillars.length > 0 && (
-                  <span className="tabular-nums text-[var(--ink-3)]">
-                    ROADS {result.completeness.pillars.filter((p) => p.passed).length}/
-                    {result.completeness.pillars.length}
-                    {typeof result.completeness.questions_total === "number" &&
-                    result.completeness.questions_total > 0
-                      ? ` · QUESTIONS ${result.completeness.questions_visited ?? 0}/${result.completeness.questions_total}`
-                      : ""}
-                  </span>
-                )}
-                <span
-                  title="Private learning sync active — your prompts are never displayed to other users"
-                  className="border border-[var(--line)] bg-[#0A0A0A] px-2 py-0.5 text-[var(--ink-3)]"
-                >
-                  PRIVATE LEARNING SYNC
-                </span>
-                {learnedEditCount !== null && (
-                  <span className="border border-[#EBEBEB] bg-[#EBEBEB] px-2 py-0.5 text-[#0A0A0A]">
-                    LEARNED {learnedEditCount} EDIT{learnedEditCount === 1 ? "" : "S"}
+                  {comp.tier_label && (
+                    <span className="border border-[var(--line)] bg-[#161616] px-2 py-0.5 text-[#EBEBEB]">
+                      {comp.tier_label}
+                    </span>
+                  )}
+                  {learnedEditCount !== null && (
+                    <span className="border border-[#EBEBEB] bg-[#EBEBEB] px-2 py-0.5 text-[#0A0A0A]">
+                      LEARNED {learnedEditCount} EDIT{learnedEditCount === 1 ? "" : "S"}
+                    </span>
+                  )}
+                </div>
+                {openSuggestionsCount > 0 && (
+                  <span className="font-mono text-[10px] tracking-[0.1em] text-[var(--ink-2)] uppercase">
+                    {openSuggestionsCount} POPUP{openSuggestionsCount === 1 ? "" : "S"} OPEN
                   </span>
                 )}
               </div>
-              {openSuggestionsCount > 0 && (
-                <span className="font-mono text-[10px] tracking-[0.1em] text-[var(--ink-2)] uppercase">
-                  {openSuggestionsCount} POPUP{openSuggestionsCount === 1 ? "" : "S"} REMAINING FOR 100%
-                </span>
-              )}
-            </div>
 
-            {/* Quality Scale Bar */}
-            <div className="space-y-1">
+              {/* Quality Bar */}
               <div className="h-1.5 w-full border border-[var(--line)] bg-[#161616]">
                 <div
                   className="h-full bg-[#EBEBEB] transition-all duration-300"
-                  style={{ width: `${Math.min(100, Math.max(5, result.completeness.score))}%` }}
+                  style={{ width: `${Math.min(100, Math.max(5, comp.score))}%` }}
                 />
               </div>
-              <div className="flex justify-between font-mono text-[9px] tracking-[0.1em] text-[var(--ink-3)] uppercase">
-                <span>0% ROUGH</span>
-                <span>40% DEVELOPING</span>
-                <span>65% READY</span>
-                <span>85% EXPERT</span>
-                <span>100% PERFECT</span>
-              </div>
-            </div>
 
-            {/* 6-Pillar Interactive Checklist Roadmap */}
-            {result.completeness.pillars && result.completeness.pillars.length > 0 ? (
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                {result.completeness.pillars.map((pillar) => (
-                  <button
-                    key={pillar.id}
-                    type="button"
-                    disabled={isSynthesizing || pillar.passed}
-                    onClick={() => {
-                      if (pillar.passed) return;
-                      if (onOpenRoadmapQuestion) {
-                        onOpenRoadmapQuestion(pillar);
-                      } else if (pillar.quick_fill) {
-                        onRefine(pillar.quick_fill);
-                      }
-                    }}
-                    title={
-                      pillar.passed
-                        ? pillar.detail
-                        : `${pillar.detail} — Click to answer & raise score`
-                    }
-                    className={`flex flex-col items-start gap-1 border p-2.5 text-left transition-colors ${
-                      pillar.passed
-                        ? "border-[var(--line)] bg-[#161616]/50 text-[var(--ink-2)]"
-                        : "cursor-pointer border-[var(--line-strong)] bg-[#161616] text-[#EBEBEB] hover:border-[#EBEBEB]"
-                    }`}
-                  >
-                    <div className="flex w-full items-center justify-between gap-2 font-mono text-[10px] tracking-[0.08em] uppercase">
-                      <span className="truncate font-medium">
-                        {pillar.passed ? "[✓]" : "[○]"} {pillar.index} {pillar.label}
-                      </span>
-                      <span className="shrink-0 tabular-nums text-[var(--ink-3)]">
-                        {pillar.points}/{pillar.max_points}
-                      </span>
-                    </div>
-                    <span className="line-clamp-2 text-[10.5px] leading-snug text-[var(--ink-3)]">
-                      {pillar.detail}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            ) : (
-              result.completeness.missing_slots.length > 0 && (
+              {/* Explicit Score Cap Notice (e.g. Stays at 9/10 without Engine/Codebase) */}
+              {comp.cap_reason && (
+                <div className="flex flex-wrap items-center justify-between gap-2 border border-[var(--line-strong)] bg-[#161616] px-3 py-1.5 font-mono text-[10px] text-[#EBEBEB]">
+                  <span>{comp.cap_reason}</span>
+                  {onOpenEngineTab &&
+                    /engine|codebase/i.test(comp.cap_reason) && (
+                      <button
+                        type="button"
+                        onClick={onOpenEngineTab}
+                        className="shrink-0 bg-[#EBEBEB] px-2.5 py-0.5 text-[9.5px] font-medium tracking-[0.08em] text-[#0A0A0A] uppercase hover:bg-white"
+                      >
+                        SCAN ENGINE -&gt;
+                      </button>
+                    )}
+                </div>
+              )}
+
+              {/* Compact 6-Pillar Checklist Chips */}
+              {comp.pillars && comp.pillars.length > 0 && (
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="font-mono text-[9.5px] tracking-[0.1em] text-[var(--ink-3)] uppercase">
-                    MISSING SLOTS:
-                  </span>
-                  {result.completeness.missing_slots.map((slot) => (
+                  {comp.pillars.map((pillar) => (
                     <button
-                      key={slot.id}
+                      key={pillar.id}
                       type="button"
-                      disabled={isSynthesizing}
-                      onClick={() => onRefine(slot.quick_fill)}
-                      title={`${slot.question} — Click to inject`}
-                      className="border border-[var(--line)] bg-[#161616] px-2 py-0.5 font-mono text-[10px] text-[#EBEBEB] transition-colors hover:border-[#EBEBEB] hover:bg-[#EBEBEB] hover:text-[#0A0A0A] disabled:opacity-35"
+                      disabled={isSynthesizing || pillar.passed}
+                      onClick={() => {
+                        if (pillar.passed) return;
+                        if (onOpenRoadmapQuestion) {
+                          onOpenRoadmapQuestion(pillar);
+                        } else if (pillar.quick_fill) {
+                          onRefine(pillar.quick_fill);
+                        }
+                      }}
+                      title={
+                        pillar.passed
+                          ? `${pillar.label}: ${pillar.detail}`
+                          : `${pillar.detail} — Click to answer`
+                      }
+                      className={`border px-2 py-0.5 font-mono text-[9.5px] tracking-[0.08em] uppercase transition-colors ${
+                        pillar.passed
+                          ? "border-[var(--line)] bg-[#161616]/50 text-[var(--ink-3)]"
+                          : "cursor-pointer border-[var(--line-strong)] bg-[#161616] text-[#EBEBEB] hover:bg-[#EBEBEB] hover:text-[#0A0A0A]"
+                      }`}
                     >
-                      + {slot.label}
+                      {pillar.passed ? "[✓]" : "[○]"} {pillar.label}
                     </button>
                   ))}
                 </div>
-              )
-            )}
-          </div>
-        )}
-
-        {/* Interactive Keywords Strip */}
-        <div className="border-b border-[var(--line)] bg-[#0A0A0A]/40 px-5 py-3">
-          <div className="mb-2 flex items-center justify-between font-mono text-[10px] tracking-[0.12em] text-[var(--ink-3)] uppercase">
-            <span>INJECTED TERMINOLOGY &amp; SYMBOLS</span>
-            <span>CLICK × TO EXCLUDE</span>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-1.5">
-            {result.injected_keywords.map((kw) => {
-              const isExtra = extraKeywords.some(
-                (ex) => ex.toLowerCase() === kw.toLowerCase()
-              );
-              return (
-                <span
-                  key={kw}
-                  className={`inline-flex items-center gap-1.5 border px-2 py-0.5 font-mono text-[11px] ${
-                    isExtra
-                      ? "border-[#EBEBEB] bg-[#EBEBEB] text-[#0A0A0A]"
-                      : "border-[var(--line)] bg-[#0A0A0A] text-[#EBEBEB]"
-                  }`}
-                >
-                  <span>{kw}</span>
-                  <button
-                    type="button"
-                    onClick={() => onExcludeKeyword(kw)}
-                    title={`Exclude "${kw}"`}
-                    className={
-                      isExtra
-                        ? "text-[#0A0A0A]/70 hover:text-[#0A0A0A]"
-                        : "text-[var(--ink-3)] hover:text-[#EBEBEB]"
-                    }
-                  >
-                    <X className="h-2.5 w-2.5" />
-                  </button>
-                </span>
-              );
-            })}
-
-            {excludedKeywords.map((kw) => (
-              <button
-                key={`excluded-${kw}`}
-                type="button"
-                onClick={() => onRestoreExcludedKeyword(kw)}
-                title="Click to restore"
-                className="border border-dashed border-[var(--line)] px-2 py-0.5 font-mono text-[11px] text-[var(--ink-3)] line-through hover:text-[#EBEBEB]"
-              >
-                {kw}
-              </button>
-            ))}
-
-            <form onSubmit={handleAddKw} className="inline-flex items-center gap-1">
-              <input
-                type="text"
-                value={newKw}
-                onChange={(e) => setNewKw(e.target.value)}
-                placeholder="+ add term"
-                className="w-28 border border-[var(--line)] bg-[#0A0A0A] px-2 py-0.5 font-mono text-[11px] text-[#EBEBEB] placeholder-[var(--ink-3)] outline-none focus:border-[var(--line-strong)]"
-              />
-              {newKw.trim() && (
-                <button
-                  type="submit"
-                  className="bg-[#EBEBEB] p-1 text-[#0A0A0A] hover:bg-white"
-                >
-                  <Plus className="h-3 w-3" />
-                </button>
               )}
-            </form>
-          </div>
+
+              {/* Unticked Feature Reminders */}
+              {unticked.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5 font-mono text-[9.5px] uppercase">
+                  <span className="text-[var(--ink-3)]">UNTICKED:</span>
+                  {unticked.map((feat) => {
+                    const isEngine = /engine|codebase/i.test(feat);
+                    return isEngine && onOpenEngineTab ? (
+                      <button
+                        key={feat}
+                        type="button"
+                        onClick={onOpenEngineTab}
+                        className="border border-dashed border-[var(--line-strong)] bg-[#0A0A0A] px-2 py-0.5 text-[#EBEBEB] hover:bg-[#EBEBEB] hover:text-[#0A0A0A]"
+                      >
+                        + {feat}
+                      </button>
+                    ) : (
+                      <span
+                        key={feat}
+                        className="border border-dashed border-[var(--line)] bg-[#0A0A0A] px-2 py-0.5 text-[var(--ink-2)]"
+                      >
+                        ○ {feat}
+                      </span>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          );
+        })()}
+
+        {/* Collapsible Injected Terminology Drawer */}
+        <div className="border-b border-[var(--line)] bg-[#0A0A0A]/40">
+          <button
+            type="button"
+            onClick={() => setShowTerms((v) => !v)}
+            className="flex w-full items-center justify-between px-5 py-2 font-mono text-[10px] tracking-[0.12em] text-[var(--ink-3)] uppercase hover:text-[#EBEBEB]"
+          >
+            <span>
+              TERMS ({result.injected_keywords.length})
+              {excludedKeywords.length > 0 ? ` · ${excludedKeywords.length} EXCLUDED` : ""}
+            </span>
+            {showTerms ? (
+              <ChevronUp className="h-3 w-3" />
+            ) : (
+              <ChevronDown className="h-3 w-3" />
+            )}
+          </button>
+
+          {showTerms && (
+            <div className="flex flex-wrap items-center gap-1.5 border-t border-[var(--line)] px-5 py-2.5">
+              {result.injected_keywords.map((kw) => {
+                const isExtra = extraKeywords.some(
+                  (ex) => ex.toLowerCase() === kw.toLowerCase()
+                );
+                return (
+                  <span
+                    key={kw}
+                    className={`inline-flex items-center gap-1.5 border px-2 py-0.5 font-mono text-[11px] ${
+                      isExtra
+                        ? "border-[#EBEBEB] bg-[#EBEBEB] text-[#0A0A0A]"
+                        : "border-[var(--line)] bg-[#0A0A0A] text-[#EBEBEB]"
+                    }`}
+                  >
+                    <span>{kw}</span>
+                    <button
+                      type="button"
+                      onClick={() => onExcludeKeyword(kw)}
+                      title={`Exclude "${kw}"`}
+                      className={
+                        isExtra
+                          ? "text-[#0A0A0A]/70 hover:text-[#0A0A0A]"
+                          : "text-[var(--ink-3)] hover:text-[#EBEBEB]"
+                      }
+                    >
+                      <X className="h-2.5 w-2.5" />
+                    </button>
+                  </span>
+                );
+              })}
+
+              {excludedKeywords.map((kw) => (
+                <button
+                  key={`excluded-${kw}`}
+                  type="button"
+                  onClick={() => onRestoreExcludedKeyword(kw)}
+                  title="Click to restore"
+                  className="border border-dashed border-[var(--line)] px-2 py-0.5 font-mono text-[11px] text-[var(--ink-3)] line-through hover:text-[#EBEBEB]"
+                >
+                  {kw}
+                </button>
+              ))}
+
+              <form onSubmit={handleAddKw} className="inline-flex items-center gap-1">
+                <input
+                  type="text"
+                  value={newKw}
+                  onChange={(e) => setNewKw(e.target.value)}
+                  placeholder="+ add term"
+                  className="w-28 border border-[var(--line)] bg-[#0A0A0A] px-2 py-0.5 font-mono text-[11px] text-[#EBEBEB] placeholder-[var(--ink-3)] outline-none focus:border-[var(--line-strong)]"
+                />
+                {newKw.trim() && (
+                  <button
+                    type="submit"
+                    className="bg-[#EBEBEB] p-1 text-[#0A0A0A] hover:bg-white"
+                  >
+                    <Plus className="h-3 w-3" />
+                  </button>
+                )}
+              </form>
+            </div>
+          )}
         </div>
 
         {/* Modular Blueprint Blocks Bar */}
@@ -627,40 +606,6 @@ export const PromptOutput: React.FC<PromptOutputProps> = ({
 
           {activeTab !== "upgrades" && (
             <div className="flex flex-wrap items-center gap-1.5">
-              {onFeedback && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setFeedbackSent("good");
-                      onFeedback(true);
-                    }}
-                    title="Boost terms & skills that generated this prompt"
-                    className={`border px-2 py-1 font-mono text-[9.5px] tracking-[0.08em] uppercase transition-colors ${
-                      feedbackSent === "good"
-                        ? "border-[#EBEBEB] bg-[#EBEBEB] text-[#0A0A0A]"
-                        : "border-[var(--line)] bg-[#0A0A0A] text-[var(--ink-3)] hover:border-[var(--line-strong)] hover:text-[#EBEBEB]"
-                    }`}
-                  >
-                    WORKED
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setFeedbackSent("bad");
-                      onFeedback(false);
-                    }}
-                    title="Down-rank skills that didn't help here"
-                    className={`border px-2 py-1 font-mono text-[9.5px] tracking-[0.08em] uppercase transition-colors ${
-                      feedbackSent === "bad"
-                        ? "border-[#EBEBEB] bg-[#161616] text-[#EBEBEB]"
-                        : "border-[var(--line)] bg-[#0A0A0A] text-[var(--ink-3)] hover:border-[var(--line-strong)] hover:text-[#EBEBEB]"
-                    }`}
-                  >
-                    NEEDS WORK
-                  </button>
-                </>
-              )}
               <button
                 type="button"
                 onClick={() => {
@@ -671,7 +616,7 @@ export const PromptOutput: React.FC<PromptOutputProps> = ({
                     setIsEditingPrompt(false);
                   }
                 }}
-                title="Edit prompt directly before copying (PromptForge learns from your edits)"
+                title="Edit prompt directly before copying"
                 className={`inline-flex items-center gap-1.5 border px-2.5 py-1.5 font-mono text-[10px] tracking-[0.1em] uppercase transition-colors ${
                   isEditingPrompt
                     ? "border-[#EBEBEB] bg-[#EBEBEB] text-[#0A0A0A]"
@@ -771,6 +716,76 @@ export const PromptOutput: React.FC<PromptOutputProps> = ({
           </pre>
         )}
 
+        {/* Explicit 2-Step Confirmation Gate Before Learning DB Submission */}
+        {onFeedback && (
+          <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-[var(--line)] bg-[#0A0A0A]/80 px-5 py-2.5">
+            {feedbackSent === "good" ? (
+              <span className="inline-flex items-center gap-1.5 font-mono text-[10.5px] tracking-[0.1em] text-[#EBEBEB] uppercase">
+                <Check className="h-3.5 w-3.5" />
+                <span>CONFIRMED GOOD — ADDED TO LEARNING DATABASE</span>
+              </span>
+            ) : feedbackSent === "bad" ? (
+              <span className="font-mono text-[10.5px] tracking-[0.1em] text-[var(--ink-2)] uppercase">
+                × NOT ADDED TO DATABASE — REFINE OR USE FIX AI OUTPUT BELOW
+              </span>
+            ) : confirmingDb ? (
+              <>
+                <span className="font-mono text-[10.5px] tracking-[0.1em] text-[#EBEBEB] uppercase">
+                  CONFIRM: DID THIS GET WHAT YOU WANTED? SAVE TO LEARNING DB?
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setConfirmingDb(false)}
+                    className="border border-[var(--line)] bg-[#161616] px-2.5 py-1 font-mono text-[10px] tracking-[0.1em] text-[var(--ink-2)] uppercase hover:border-[var(--line-strong)] hover:text-[#EBEBEB]"
+                  >
+                    CANCEL
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setConfirmingDb(false);
+                      setFeedbackSent("good");
+                      onFeedback(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 bg-[#EBEBEB] px-3 py-1 font-mono text-[10px] font-medium tracking-[0.1em] text-[#0A0A0A] uppercase hover:bg-white"
+                  >
+                    <Check className="h-3 w-3" />
+                    <span>CONFIRM &amp; ADD TO DB</span>
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <span className="font-mono text-[10px] tracking-[0.1em] text-[var(--ink-2)] uppercase">
+                  DID THIS PROMPT WORK? (ONLY CONFIRMED PROMPTS SAVE TO LEARNING DB)
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFeedbackSent("bad");
+                      onFeedback(false);
+                      if (onForgeCorrection) setCorrectionOpen(true);
+                    }}
+                    className="border border-[var(--line)] bg-[#161616] px-2.5 py-1 font-mono text-[10px] tracking-[0.1em] text-[var(--ink-2)] uppercase hover:border-[var(--line-strong)] hover:text-[#EBEBEB]"
+                  >
+                    × NOT QUITE
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmingDb(true)}
+                    className="inline-flex items-center gap-1.5 border border-[#EBEBEB] bg-[#0A0A0A] px-3 py-1 font-mono text-[10px] font-medium tracking-[0.1em] text-[#EBEBEB] uppercase hover:bg-[#EBEBEB] hover:text-[#0A0A0A]"
+                  >
+                    <Check className="h-3 w-3" />
+                    <span>YES, IT WORKED</span>
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        )}
+
         {/* Refinement Bar + Follow-Up Correction Mode */}
         <div className="border-t border-[var(--line)] bg-[#0A0A0A]/60">
           <form
@@ -843,77 +858,84 @@ export const PromptOutput: React.FC<PromptOutputProps> = ({
         </div>
       </div>
 
-      {/* Star-Ranked Applicable GitHub Skills */}
+      {/* Collapsible Star-Ranked Applicable GitHub Skills */}
       {result.recommended_github_skills &&
         result.recommended_github_skills.length > 0 && (
           <div className="border border-[var(--line)] bg-[#161616]">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--line)] px-5 py-2.5">
-              <span className="font-mono text-[10.5px] font-medium tracking-[0.12em] text-[#EBEBEB] uppercase">
-                STAR-RANKED GITHUB SKILLS EMBEDDED IN PROMPT (
-                {result.recommended_github_skills.length})
+            <button
+              type="button"
+              onClick={() => setShowGithubSkills((v) => !v)}
+              className="flex w-full items-center justify-between px-5 py-2.5 text-left font-mono text-[10.5px] tracking-[0.1em] text-[var(--ink-2)] uppercase transition-colors hover:text-[#EBEBEB]"
+            >
+              <span>
+                GITHUB SKILLS ({result.recommended_github_skills.length})
               </span>
-              <span className="font-mono text-[9.5px] tracking-[0.1em] text-[var(--ink-3)] uppercase">
-                HIGH-STAR VERIFIED CATALOG · AUTO-MATCHED TO PROMPT
-              </span>
-            </div>
-            <div className="divide-y divide-[var(--line)] bg-[#0A0A0A]">
-              {result.recommended_github_skills.map((sk) => {
-                const starsText =
-                  sk.stars >= 1000
-                    ? `${(sk.stars / 1000).toFixed(1)}k ★`
-                    : `${sk.stars} ★`;
-                return (
-                  <div
-                    key={`${sk.repo}:${sk.id}`}
-                    className="flex flex-col gap-1.5 px-5 py-3 sm:flex-row sm:items-center sm:justify-between"
-                  >
-                    <div className="min-w-0 space-y-1">
-                      <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
-                        <span className="border border-[#EBEBEB] bg-[#EBEBEB] px-1.5 py-0.5 text-[9.5px] font-medium text-[#0A0A0A]">
-                          {starsText}
-                        </span>
-                        <span className="font-medium text-[#EBEBEB]">
-                          {sk.id}
-                        </span>
-                        <a
-                          href={sk.url}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-1 border border-[var(--line)] bg-[#161616] px-1.5 py-0.5 text-[9.5px] text-[var(--ink-2)] hover:border-[var(--line-strong)] hover:text-[#EBEBEB]"
-                        >
-                          <span>{sk.repo}</span>
-                          <ExternalLink className="h-2.5 w-2.5" />
-                        </a>
-                      </div>
-                      <p className="text-[11px] leading-snug text-[var(--ink-2)]">
-                        {sk.reason}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        await copyToClipboard(sk.install_cmd);
-                        setCopiedSkillId(`${sk.repo}:${sk.id}`);
-                        setTimeout(() => setCopiedSkillId(null), 1600);
-                      }}
-                      className="shrink-0 inline-flex items-center gap-1 border border-[var(--line-strong)] bg-[#161616] px-2.5 py-1 font-mono text-[9.5px] tracking-[0.08em] text-[#EBEBEB] uppercase hover:bg-[#EBEBEB] hover:text-[#0A0A0A]"
+              {showGithubSkills ? (
+                <ChevronUp className="h-3.5 w-3.5" />
+              ) : (
+                <ChevronDown className="h-3.5 w-3.5" />
+              )}
+            </button>
+            {showGithubSkills && (
+              <div className="divide-y divide-[var(--line)] border-t border-[var(--line)] bg-[#0A0A0A]">
+                {result.recommended_github_skills.map((sk) => {
+                  const starsText =
+                    sk.stars >= 1000
+                      ? `${(sk.stars / 1000).toFixed(1)}k ★`
+                      : `${sk.stars} ★`;
+                  return (
+                    <div
+                      key={`${sk.repo}:${sk.id}`}
+                      className="flex flex-col gap-1.5 px-5 py-2.5 sm:flex-row sm:items-center sm:justify-between"
                     >
-                      {copiedSkillId === `${sk.repo}:${sk.id}` ? (
-                        <>
-                          <Check className="h-2.5 w-2.5" />
-                          <span>COPIED INSTALL</span>
-                        </>
-                      ) : (
-                        <>
-                          <Copy className="h-2.5 w-2.5" />
-                          <span>COPY INSTALL</span>
-                        </>
-                      )}
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
+                          <span className="border border-[#EBEBEB] bg-[#EBEBEB] px-1.5 py-0.5 text-[9.5px] font-medium text-[#0A0A0A]">
+                            {starsText}
+                          </span>
+                          <span className="font-medium text-[#EBEBEB]">
+                            {sk.id}
+                          </span>
+                          <a
+                            href={sk.url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 border border-[var(--line)] bg-[#161616] px-1.5 py-0.5 text-[9.5px] text-[var(--ink-2)] hover:border-[var(--line-strong)] hover:text-[#EBEBEB]"
+                          >
+                            <span>{sk.repo}</span>
+                            <ExternalLink className="h-2.5 w-2.5" />
+                          </a>
+                        </div>
+                        <p className="text-[11px] leading-snug text-[var(--ink-3)]">
+                          {sk.reason}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await copyToClipboard(sk.install_cmd);
+                          setCopiedSkillId(`${sk.repo}:${sk.id}`);
+                          setTimeout(() => setCopiedSkillId(null), 1600);
+                        }}
+                        className="shrink-0 inline-flex items-center gap-1 border border-[var(--line-strong)] bg-[#161616] px-2.5 py-1 font-mono text-[9.5px] tracking-[0.08em] text-[#EBEBEB] uppercase hover:bg-[#EBEBEB] hover:text-[#0A0A0A]"
+                      >
+                        {copiedSkillId === `${sk.repo}:${sk.id}` ? (
+                          <>
+                            <Check className="h-2.5 w-2.5" />
+                            <span>COPIED</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="h-2.5 w-2.5" />
+                            <span>INSTALL CMD</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
 

@@ -37,6 +37,7 @@ pub struct AppSettings {
     pub client_install_id: String,
     pub auto_scrub_secrets: bool,
     pub minimize_to_tray_on_close: bool,
+    pub sidetone_migrated_off: bool,
 }
 
 impl Default for AppSettings {
@@ -53,7 +54,7 @@ impl Default for AppSettings {
             github_token: None,
             selected_mic: None,
             hotkey: "CommandOrControl+Shift+Space".to_string(),
-            mic_monitor_enabled: true,
+            mic_monitor_enabled: false,
             mic_monitor_volume: 0.85,
             noise_suppression_enabled: true,
             hud_mode_enabled: true,
@@ -74,6 +75,7 @@ impl Default for AppSettings {
             client_install_id: String::new(),
             auto_scrub_secrets: true,
             minimize_to_tray_on_close: true,
+            sidetone_migrated_off: false,
         }
     }
 }
@@ -264,7 +266,10 @@ pub struct QualityPillar {
 #[serde(default)]
 pub struct CompletenessReport {
     pub score: u8,
+    pub score_out_of_10: u8,
     pub tier_label: String,
+    pub cap_reason: Option<String>,
+    pub unticked_features: Vec<String>,
     pub present_slots: Vec<String>,
     pub missing_slots: Vec<MissingSlot>,
     pub pillars: Vec<QualityPillar>,

@@ -1,0 +1,518 @@
+<template>
+  <style>
+    #root {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      font-family: "Inter", sans-serif;
+      color: #ebebeb;
+    }
+    .s4-bg {
+      position: absolute;
+      inset: 0;
+      background: #0a0a0a;
+    }
+    .s4-stage {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      padding: 36px 56px 40px;
+      gap: 20px;
+    }
+    .s4-topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid #2b2b2b;
+      padding-bottom: 18px;
+    }
+    .s4-brand {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+    .s4-brand img {
+      width: 40px;
+      height: 40px;
+      display: block;
+      border: 1px solid #3a3a3a;
+    }
+    .s4-brand-name {
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 28px;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+    }
+    .s4-step-tag {
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 24px;
+      letter-spacing: 0.08em;
+      color: #0a0a0a;
+      background: #ebebeb;
+      font-weight: 700;
+      padding: 8px 18px;
+    }
+    .s4-spec-pill {
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 24px;
+      letter-spacing: 0.06em;
+      border: 1px solid #4e4e4e;
+      background: #161616;
+      padding: 10px 20px;
+      font-variant-numeric: tabular-nums;
+    }
+    .s4-scale-card {
+      border: 2px solid #4e4e4e;
+      background: #161616;
+      padding: 28px 34px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+    .s4-scale-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 24px;
+    }
+    .s4-scale-left {
+      display: flex;
+      align-items: center;
+      gap: 24px;
+    }
+    .s4-big-score {
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 66px;
+      font-weight: 700;
+      line-height: 1;
+      font-variant-numeric: tabular-nums;
+      padding: 12px 26px;
+      border: 2px solid #ebebeb;
+      background: #0a0a0a;
+      color: #ebebeb;
+      min-width: 215px;
+      text-align: center;
+    }
+    .s4-tier-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .s4-tier-label {
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 36px;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      color: #ebebeb;
+    }
+    .s4-roads-meta {
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 23px;
+      letter-spacing: 0.06em;
+      color: #a8a8a8;
+      font-variant-numeric: tabular-nums;
+    }
+    .s4-popup-rem {
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 23px;
+      letter-spacing: 0.06em;
+      border: 1px solid #4e4e4e;
+      background: #0a0a0a;
+      padding: 12px 20px;
+      color: #d0d0d0;
+    }
+    .s4-bar-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .s4-bar-track {
+      width: 100%;
+      height: 24px;
+      border: 1px solid #555555;
+      background: #0a0a0a;
+      overflow: hidden;
+    }
+    .s4-bar-fill {
+      width: 100%;
+      height: 100%;
+      background: #ebebeb;
+      transform-origin: left center;
+    }
+    .s4-ticks {
+      display: flex;
+      justify-content: space-between;
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 20px;
+      letter-spacing: 0.08em;
+      color: #8f8f8f;
+    }
+    .s4-grid {
+      flex: 1;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      grid-template-rows: repeat(2, 1fr);
+      gap: 18px;
+    }
+    .s4-pillar {
+      border: 1px solid #353535;
+      background: #141414;
+      padding: 24px 26px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .s4-pillar-done {
+      border-color: #3f3f3f;
+      background: #141414;
+    }
+    .s4-pillar-open {
+      border: 2px dashed #ebebeb;
+      background: #1a1a1a;
+    }
+    .s4-p-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 24px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+    }
+    .s4-p-pts {
+      font-variant-numeric: tabular-nums;
+      color: #b5b5b5;
+    }
+    .s4-p-desc {
+      font-size: 22px;
+      line-height: 1.38;
+      color: #a6a6a6;
+    }
+    /* Greyed / Dimmed Required Modal Backdrop */
+    .s4-backdrop {
+      position: absolute;
+      inset: 0;
+      background: rgba(10, 10, 10, 0.78);
+      z-index: 18;
+      opacity: 0;
+      pointer-events: none;
+    }
+    /* Centered Required Question Modal */
+    .s4-popup {
+      position: absolute;
+      left: 460px;
+      top: 340px;
+      width: 1000px;
+      border: 2px solid #ebebeb;
+      background: #0e0e0e;
+      padding: 34px 38px;
+      z-index: 22;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+      opacity: 0;
+    }
+    .s4-pop-kicker {
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 21px;
+      letter-spacing: 0.1em;
+      color: #a8a8a8;
+    }
+    .s4-pop-q {
+      font-size: 35px;
+      font-weight: 700;
+      line-height: 1.24;
+      color: #ebebeb;
+    }
+    .s4-pop-why {
+      font-size: 24px;
+      color: #b0b0b0;
+      line-height: 1.35;
+    }
+    .s4-pop-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 16px;
+      margin-top: 8px;
+    }
+    .s4-btn-skip {
+      border: 1px solid #444444;
+      background: #161616;
+      color: #9c9c9c;
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 22px;
+      padding: 14px 24px;
+      letter-spacing: 0.08em;
+    }
+    .s4-btn-add {
+      border: 2px solid #ebebeb;
+      background: #ebebeb;
+      color: #0a0a0a;
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 25px;
+      font-weight: 700;
+      padding: 14px 32px;
+      letter-spacing: 0.08em;
+    }
+    .s4-cursor {
+      position: absolute;
+      left: 0;
+      top: 0;
+      width: 42px;
+      height: 42px;
+      z-index: 35;
+      pointer-events: none;
+      opacity: 0;
+    }
+    .s4-ring {
+      position: absolute;
+      left: 0;
+      top: 0;
+      width: 56px;
+      height: 56px;
+      border: 2px solid #ebebeb;
+      border-radius: 50%;
+      z-index: 30;
+      pointer-events: none;
+      opacity: 0;
+    }
+  </style>
+
+  <div id="root" data-composition-id="scene04" data-width="1920" data-height="1080">
+    <div class="s4-bg" data-layout-ignore></div>
+
+    <div class="s4-stage">
+      <div class="s4-topbar">
+        <div class="s4-brand">
+          <img src="assets/icons/brand.png" alt="PromptForge" />
+          <span class="s4-brand-name">PROMPTFORGE v0.3</span>
+          <span class="s4-step-tag" data-layout-ignore>04 // 6-PILLAR PROMPT QUALITY SCALE</span>
+        </div>
+        <span class="s4-spec-pill" id="s4-spec-pill" data-layout-ignore>SPECIFICITY 74/100 · LINT: 0 FLAGS</span>
+      </div>
+
+      <div class="s4-scale-card" id="s4-scale-card">
+        <div class="s4-scale-head">
+          <div class="s4-scale-left">
+            <div class="s4-big-score" id="s4-big-score">68%</div>
+            <div class="s4-tier-stack">
+              <div class="s4-tier-label" id="s4-tier-label">PRODUCTION READY</div>
+              <div class="s4-roads-meta" id="s4-roads-meta" data-layout-ignore>ROADS 4/6 · QUESTIONS 0/2 VISITED</div>
+            </div>
+          </div>
+          <div class="s4-popup-rem" id="s4-popup-rem" data-layout-ignore>2 POPUPS REMAINING FOR 100%</div>
+        </div>
+
+        <div class="s4-bar-wrap">
+          <div class="s4-bar-track">
+            <div class="s4-bar-fill" id="s4-bar-fill"></div>
+          </div>
+          <div class="s4-ticks" data-layout-ignore>
+            <span>0% ROUGH</span>
+            <span>40% DEVELOPING</span>
+            <span>65% READY</span>
+            <span>85% EXPERT</span>
+            <span id="s4-tick-100" style="color: #ebebeb; font-weight: 700;">100% PERFECT</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="s4-grid" data-hold>
+        <div class="s4-pillar s4-pillar-done" data-layout-ignore>
+          <div class="s4-p-top">
+            <span>[✓] 01 OBJECTIVE</span>
+            <span class="s4-p-pts">18/18</span>
+          </div>
+          <div class="s4-p-desc">Core deliverable &amp; melee parry goal stated clearly.</div>
+        </div>
+
+        <div class="s4-pillar s4-pillar-done" data-layout-ignore>
+          <div class="s4-p-top">
+            <span>[✓] 02 ENGINE GROUNDING</span>
+            <span class="s4-p-pts">18/18</span>
+          </div>
+          <div class="s4-p-desc">UE5 C++ AST profile (412 symbols) &amp; crash log attached.</div>
+        </div>
+
+        <div class="s4-pillar s4-pillar-done" data-layout-ignore>
+          <div class="s4-p-top">
+            <span>[✓] 03 SCOPE BOUNDS</span>
+            <span class="s4-p-pts">16/16</span>
+          </div>
+          <div class="s4-p-desc">Depth 05 Master Spec · 60–120 FPS budget locked.</div>
+        </div>
+
+        <div class="s4-pillar s4-pillar-done" data-layout-ignore>
+          <div class="s4-p-top">
+            <span>[✓] 04 CONSTRAINTS</span>
+            <span class="s4-p-pts">16/16</span>
+          </div>
+          <div class="s4-p-desc">Null-guard invariant, secret scrub &amp; zero lint flags.</div>
+        </div>
+
+        <div class="s4-pillar s4-pillar-open" id="s4-p5" data-layout-ignore>
+          <div class="s4-p-top">
+            <span id="s4-p5-title">[○] 05 CHECKS &amp; EDGES</span>
+            <span class="s4-p-pts" id="s4-p5-pts">0/16</span>
+          </div>
+          <div class="s4-p-desc" id="s4-p5-desc">Missing empirical profiler &amp; automated parry tests.</div>
+        </div>
+
+        <div class="s4-pillar s4-pillar-open" id="s4-p6" data-layout-ignore>
+          <div class="s4-p-top">
+            <span id="s4-p6-title">[○] 06 CLARIFICATIONS</span>
+            <span class="s4-p-pts" id="s4-p6-pts">0/16</span>
+          </div>
+          <div class="s4-p-desc" id="s4-p6-desc">2 required popup questions left to unlock 100%.</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Real Dimmed Backdrop behind Required Pre-Forge Modal Popups -->
+    <div class="s4-backdrop" id="s4-backdrop" data-layout-ignore></div>
+
+    <div class="s4-popup" id="s4-pop1" data-layout-allow-occlusion>
+      <div class="s4-pop-kicker" data-layout-ignore>REQUIRED QUESTION 1/2 // VERIFICATION GATE (+16 PTS)</div>
+      <div class="s4-pop-q">Require Unreal Insights &amp; automated parry tests?</div>
+      <div class="s4-pop-why" data-layout-ignore>Locks Pillar 05 — skip anytime to forge at lower quality.</div>
+      <div class="s4-pop-actions" data-layout-ignore>
+        <span class="s4-btn-skip">SKIP (LOWER SCORE)</span>
+        <span class="s4-btn-add" id="s4-pop1-btn">✓ YES, ADD</span>
+      </div>
+    </div>
+
+    <div class="s4-popup" id="s4-pop2" data-layout-allow-occlusion>
+      <div class="s4-pop-kicker" data-layout-ignore>REQUIRED QUESTION 2/2 // COMBAT TIMING INVARIANT (+16 PTS)</div>
+      <div class="s4-pop-q">Lock 150ms parry window &amp; 4-frame hitstop?</div>
+      <div class="s4-pop-why" data-layout-ignore>Completes Pillar 06 — every feature ticked for 100% Perfect.</div>
+      <div class="s4-pop-actions" data-layout-ignore>
+        <span class="s4-btn-skip">SKIP (LOWER SCORE)</span>
+        <span class="s4-btn-add" id="s4-pop2-btn">✓ YES, ADD</span>
+      </div>
+    </div>
+
+    <div class="s4-ring" id="s4-ring" data-layout-ignore></div>
+    <svg class="s4-cursor" id="s4-cursor" viewBox="0 0 36 36" fill="none" data-layout-ignore>
+      <path d="M5 3L5 30L12.5 22.5L18 33L22.5 31L17 20.5L28 20.5L5 3Z" fill="#EBEBEB" stroke="#0A0A0A" stroke-width="2.5" stroke-linejoin="miter" />
+    </svg>
+  </div>
+
+  <script>
+    const s4Root = document.querySelector('[data-composition-id="scene04"]');
+    function s4Hit(sel, fx = 0.5, fy = 0.5) {
+      const rr = s4Root.getBoundingClientRect();
+      const el = s4Root.querySelector(sel);
+      const br = el.getBoundingClientRect();
+      const px = (br.left - rr.left) + br.width * fx;
+      const py = (br.top - rr.top) + br.height * fy;
+      return { x: Math.round(px - 6), y: Math.round(py - 4), rx: Math.round(px - 28), ry: Math.round(py - 28) };
+    }
+    // Measure button centers at their resting y=0 modal positions BEFORE hiding!
+    const pPop1Btn = s4Hit("#s4-pop1-btn");
+    const pPop2Btn = s4Hit("#s4-pop2-btn");
+
+    gsap.set("#s4-bar-fill", { scaleX: 0.68 });
+    gsap.set("#s4-backdrop", { opacity: 0 });
+    gsap.set("#s4-pop1", { opacity: 0, y: 28, scale: 0.97 });
+    gsap.set("#s4-pop2", { opacity: 0, y: 28, scale: 0.97 });
+    gsap.set("#s4-ring", { opacity: 0, scale: 0.2 });
+    gsap.set("#s4-cursor", { x: pPop1Btn.x + 220, y: pPop1Btn.y + 180, opacity: 0 });
+
+    const tl = gsap.timeline({ paused: true });
+
+    const scoreEl = document.getElementById("s4-big-score");
+    const tierEl = document.getElementById("s4-tier-label");
+    const roadsEl = document.getElementById("s4-roads-meta");
+    const remEl = document.getElementById("s4-popup-rem");
+    const specEl = document.getElementById("s4-spec-pill");
+    const p5Title = document.getElementById("s4-p5-title");
+    const p5Pts = document.getElementById("s4-p5-pts");
+    const p5Desc = document.getElementById("s4-p5-desc");
+    const p6Title = document.getElementById("s4-p6-title");
+    const p6Pts = document.getElementById("s4-p6-pts");
+    const p6Desc = document.getElementById("s4-p6-desc");
+
+    const meter = { score: 68, spec: 74, stage: 0 };
+    function renderMeter() {
+      const sc = Math.round(meter.score);
+      scoreEl.textContent = `${sc}%`;
+      specEl.textContent = `SPECIFICITY ${Math.round(meter.spec)}/100 · LINT: 0 FLAGS`;
+      if (sc >= 100) {
+        tierEl.textContent = "PERFECT PROMPT ✓";
+        roadsEl.textContent = "ROADS 6/6 · ALL 2/2 QUESTIONS ANSWERED";
+        remEl.textContent = "EVERY ROAD VISITED · READY TO SHIP";
+      } else if (sc >= 84) {
+        tierEl.textContent = "EXPERT SPEC";
+        roadsEl.textContent = "ROADS 5/6 · QUESTIONS 1/2 ANSWERED";
+        remEl.textContent = "1 POPUP REMAINING FOR 100%";
+      } else {
+        tierEl.textContent = "PRODUCTION READY";
+        roadsEl.textContent = "ROADS 4/6 · QUESTIONS 0/2 ANSWERED";
+        remEl.textContent = "2 POPUPS REMAINING FOR 100%";
+      }
+      if (meter.stage >= 0.25) {
+        p5Title.textContent = "[✓] 05 CHECKS & EDGES";
+        p5Pts.textContent = "16/16";
+        p5Desc.textContent = "Unreal Insights trace & automated parry tests locked.";
+      } else {
+        p5Title.textContent = "[○] 05 CHECKS & EDGES";
+        p5Pts.textContent = "0/16";
+        p5Desc.textContent = "Missing empirical profiler & automated parry tests.";
+      }
+      if (meter.stage >= 1.25) {
+        p6Title.textContent = "[✓] 06 CLARIFICATIONS";
+        p6Pts.textContent = "16/16";
+        p6Desc.textContent = "150ms parry & 4-frame hitstop confirmed · 0 popups left.";
+      } else {
+        p6Title.textContent = "[○] 06 CLARIFICATIONS";
+        p6Pts.textContent = "0/16";
+        p6Desc.textContent = "2 required popup questions left to unlock 100%.";
+      }
+    }
+
+    tl.fromTo(meter, { score: 68, spec: 74, stage: 0 }, { score: 68, spec: 74, stage: 0, duration: 0.01, onUpdate: renderMeter }, 0);
+
+    // 1.15s: Grey out background + centered Required Modal Popup #1 enters
+    tl.fromTo("#s4-backdrop", { opacity: 0 }, { opacity: 1, duration: 0.26, ease: "power2.out" }, 1.15);
+    tl.fromTo("#s4-pop1", { opacity: 0, y: 28, scale: 0.97 }, { opacity: 1, y: 0, scale: 1, duration: 0.3, ease: "power4.out" }, 1.15);
+
+    // Cursor arrives dead-center ON #s4-pop1-btn at 2.68s, hovers 0.24s, clicks at 2.95s!
+    tl.fromTo("#s4-cursor", { opacity: 0, x: pPop1Btn.x + 220, y: pPop1Btn.y + 180 }, { opacity: 1, x: pPop1Btn.x, y: pPop1Btn.y, duration: 0.92, ease: "power3.inOut" }, 1.76);
+
+    // 2.95s (Global 25.95s): Click YES, ADD -> Popup #1 closes, Pillar 05 locks, bar surges 68% -> 84%
+    tl.fromTo("#s4-cursor", { scale: 1 }, { scale: 0.84, duration: 0.07, yoyo: true, repeat: 1, immediateRender: false }, 2.92);
+    tl.fromTo("#s4-pop1-btn", { scale: 1 }, { scale: 0.94, duration: 0.07, yoyo: true, repeat: 1 }, 2.92);
+    tl.fromTo("#s4-ring", { x: pPop1Btn.rx, y: pPop1Btn.ry, scale: 0.2, opacity: 1 }, { scale: 2.0, opacity: 0, duration: 0.36, ease: "power3.out", immediateRender: false }, 2.95);
+    tl.to("#s4-pop1", { opacity: 0, y: -14, scale: 0.97, duration: 0.2, ease: "power3.in" }, 3.0);
+    tl.fromTo("#s4-p5", { borderStyle: "dashed", borderColor: "#EBEBEB", backgroundColor: "#1A1A1A" }, { borderStyle: "solid", borderColor: "#EBEBEB", backgroundColor: "#161616", duration: 0.25 }, 3.04);
+    tl.fromTo("#s4-bar-fill", { scaleX: 0.68 }, { scaleX: 0.84, duration: 0.55, ease: "power3.out" }, 3.04);
+    tl.to(meter, { score: 84, spec: 88, stage: 1, duration: 0.55, ease: "power3.out", onUpdate: renderMeter }, 3.04);
+
+    // 3.35s: Centered Required Modal Popup #2 opens over dimmed backdrop
+    tl.fromTo("#s4-pop2", { opacity: 0, y: 28, scale: 0.97 }, { opacity: 1, y: 0, scale: 1, duration: 0.3, ease: "power4.out" }, 3.35);
+    tl.to("#s4-cursor", { x: pPop2Btn.x - 42, y: pPop2Btn.y - 24, duration: 0.38, ease: "power2.inOut" }, 4.2);
+    tl.to("#s4-cursor", { x: pPop2Btn.x, y: pPop2Btn.y, duration: 0.34, ease: "power3.inOut" }, 4.62);
+
+    // 5.15s (Global 28.15s): Click YES, ADD -> Backdrop clears, Pillar 06 locks -> 100% PERFECT PROMPT LOCK!
+    tl.fromTo("#s4-cursor", { scale: 1 }, { scale: 0.84, duration: 0.07, yoyo: true, repeat: 1, immediateRender: false }, 5.12);
+    tl.fromTo("#s4-pop2-btn", { scale: 1 }, { scale: 0.94, duration: 0.07, yoyo: true, repeat: 1 }, 5.12);
+    tl.fromTo("#s4-ring", { x: pPop2Btn.rx, y: pPop2Btn.ry, scale: 0.2, opacity: 1 }, { scale: 2.2, opacity: 0, duration: 0.4, ease: "power3.out", immediateRender: false }, 5.15);
+    tl.to("#s4-pop2", { opacity: 0, y: -14, scale: 0.97, duration: 0.2, ease: "power3.in" }, 5.2);
+    tl.to("#s4-backdrop", { opacity: 0, duration: 0.28, ease: "power2.out" }, 5.22);
+    tl.to("#s4-cursor", { opacity: 0, y: pPop2Btn.y + 140, duration: 0.35, ease: "power2.in" }, 5.3);
+
+    tl.fromTo("#s4-p6", { borderStyle: "dashed", borderColor: "#EBEBEB", backgroundColor: "#1A1A1A" }, { borderStyle: "solid", borderColor: "#EBEBEB", backgroundColor: "#161616", duration: 0.25 }, 5.28);
+    tl.fromTo("#s4-bar-fill", { scaleX: 0.84 }, { scaleX: 1.0, duration: 0.5, ease: "power4.out", immediateRender: false }, 5.28);
+    tl.to(meter, { score: 100, spec: 99, stage: 2, duration: 0.5, ease: "power4.out", onUpdate: renderMeter }, 5.28);
+
+    tl.fromTo("#s4-big-score", { backgroundColor: "#0A0A0A", color: "#EBEBEB", scale: 1 }, { backgroundColor: "#EBEBEB", color: "#0A0A0A", scale: 1.04, duration: 0.22, ease: "power4.out" }, 5.45);
+    tl.to("#s4-big-score", { scale: 1, duration: 0.28, ease: "power3.out" }, 5.68);
+    tl.fromTo("#s4-scale-card", { borderColor: "#4E4E4E" }, { borderColor: "#EBEBEB", duration: 0.3 }, 5.45);
+    tl.fromTo("#s4-popup-rem", { backgroundColor: "#0A0A0A", color: "#D0D0D0", borderColor: "#4E4E4E" }, { backgroundColor: "#EBEBEB", color: "#0A0A0A", borderColor: "#EBEBEB", duration: 0.25 }, 5.5);
+
+    tl.to({}, { duration: 9.0 }, 0);
+    window.__timelines["scene04"] = tl;
+  </script>
+</template>

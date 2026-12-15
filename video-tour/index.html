@@ -1,0 +1,200 @@
+<!doctype html>
+<html
+  lang="en"
+  data-composition-variables='[
+    {"id":"productName","type":"string","label":"Product Name","default":"PROMPTFORGE"},
+    {"id":"version","type":"string","label":"Version","default":"v0.2.0"},
+    {"id":"downloadUrl","type":"string","label":"Download URL","default":"zibawaa.github.io/PromptForge"}
+  ]'
+>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080" />
+    <title>PromptForge v0.2.0 — From 35% to 100%</title>
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+    <style>
+      :root {
+        --obsidian: #0a0a0a;
+        --graphite: #161616;
+        --chalk: #ebebeb;
+        --line: #282828;
+        --line-strong: #4e4e4e;
+        --ink-2: #b5b5b5;
+        --ink-3: #828282;
+        --font-display: "Inter", sans-serif;
+        --font-mono: "IBM Plex Mono", monospace;
+      }
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        width: 1920px;
+        height: 1080px;
+        overflow: hidden;
+        background: var(--obsidian);
+        color: var(--chalk);
+        font-family: var(--font-display);
+        -webkit-font-smoothing: antialiased;
+      }
+      #root {
+        position: relative;
+        width: 1920px;
+        height: 1080px;
+        overflow: hidden;
+        background: var(--obsidian);
+      }
+      .root-ground {
+        position: absolute;
+        inset: 0;
+        background: var(--obsidian);
+        z-index: 0;
+      }
+      .scene-host {
+        position: absolute;
+        inset: 0;
+        width: 1920px;
+        height: 1080px;
+      }
+    </style>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="main"
+      data-start="0"
+      data-duration="52"
+      data-width="1920"
+      data-height="1080"
+    >
+      <div class="root-ground" data-layout-ignore></div>
+
+      <!-- Synchronized Studio Soundtrack + Tactile UI Foley (-16 LUFS) -->
+      <audio
+        id="soundtrack"
+        class="clip"
+        src="assets/audio/soundtrack-mix.wav"
+        data-start="0"
+        data-duration="52"
+        data-track-index="0"
+        data-volume="1"
+      ></audio>
+
+      <!-- Scene 01 (0.0s - 7.5s): Live Whisper, Speech Repair & Precision Inspector -->
+      <div
+        id="scene01"
+        class="scene-host"
+        data-composition-id="scene01"
+        data-composition-src="compositions/scene-01-whisper.html"
+        data-start="0"
+        data-duration="7.5"
+        data-track-index="1"
+        data-track-kind="graphics"
+        data-width="1920"
+        data-height="1080"
+        style="z-index: 1"
+      ></div>
+
+      <!-- Scene 02 (7.5s - 14.5s): Drag-and-Drop Attachments, Secret Scrubber & Contradiction Linter -->
+      <div
+        id="scene02"
+        class="scene-host"
+        data-composition-id="scene02"
+        data-composition-src="compositions/scene-02-attach-scrub.html"
+        data-start="7.5"
+        data-duration="7.0"
+        data-track-index="1"
+        data-track-kind="graphics"
+        data-width="1920"
+        data-height="1080"
+        style="z-index: 2"
+      ></div>
+
+      <!-- Scene 03 (14.5s - 23.0s): Studio Controls Bar (Depth, Target AI, Mode, Engine) & Game Brief 01C -->
+      <div
+        id="scene03"
+        class="scene-host"
+        data-composition-id="scene03"
+        data-composition-src="compositions/scene-03-controls-briefs.html"
+        data-start="14.5"
+        data-duration="8.5"
+        data-track-index="1"
+        data-track-kind="graphics"
+        data-width="1920"
+        data-height="1080"
+        style="z-index: 3"
+      ></div>
+
+      <!-- Scene 04 (23.0s - 32.0s): Centerpiece 6-Pillar Prompt Quality Scale (68% -> 100% PERFECT) -->
+      <div
+        id="scene04"
+        class="scene-host"
+        data-composition-id="scene04"
+        data-composition-src="compositions/scene-04-quality-scale.html"
+        data-start="23.0"
+        data-duration="9.0"
+        data-track-index="1"
+        data-track-kind="graphics"
+        data-width="1920"
+        data-height="1080"
+        style="z-index: 4"
+      ></div>
+
+      <!-- Scene 05 (32.0s - 39.5s): Forged Claude XML Output, Star-Ranked GitHub Skills & FIX AI OUTPUT -->
+      <div
+        id="scene05"
+        class="scene-host"
+        data-composition-id="scene05"
+        data-composition-src="compositions/scene-05-forged-output.html"
+        data-start="32.0"
+        data-duration="7.5"
+        data-track-index="1"
+        data-track-kind="graphics"
+        data-width="1920"
+        data-height="1080"
+        style="z-index: 5"
+      ></div>
+
+      <!-- Scene 06 (39.5s - 46.5s): Settings 06 // Whisper GPU/Metal, DSP, Adaptive Memory, Voice Macros, Updates -->
+      <div
+        id="scene06"
+        class="scene-host"
+        data-composition-id="scene06"
+        data-composition-src="compositions/scene-06-settings.html"
+        data-start="39.5"
+        data-duration="7.0"
+        data-track-index="1"
+        data-track-kind="graphics"
+        data-width="1920"
+        data-height="1080"
+        style="z-index: 6"
+      ></div>
+
+      <!-- Scene 07 (46.5s - 52.0s): Ctrl+Shift+Space Floating Mini-HUD & Final Monochrome Lockup -->
+      <div
+        id="scene07"
+        class="scene-host"
+        data-composition-id="scene07"
+        data-composition-src="compositions/scene-07-hud-lockup.html"
+        data-start="46.5"
+        data-duration="5.5"
+        data-track-index="1"
+        data-track-kind="graphics"
+        data-width="1920"
+        data-height="1080"
+        style="z-index: 7"
+      ></div>
+    </div>
+
+    <script>
+      window.__timelines = window.__timelines || {};
+      const mainTl = gsap.timeline({ paused: true });
+      mainTl.to({}, { duration: 52 }, 0);
+      window.__timelines["main"] = mainTl;
+      mainTl.seek(0);
+    </script>
+  </body>
+</html>

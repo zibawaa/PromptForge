@@ -1,0 +1,536 @@
+<template>
+  <style>
+    #root {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      font-family: "Inter", sans-serif;
+      color: #ebebeb;
+    }
+    .s1-bg {
+      position: absolute;
+      inset: 0;
+      background: #0a0a0a;
+    }
+    .s1-stage {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      padding: 36px 56px 40px;
+      gap: 22px;
+    }
+    .s1-topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid #2b2b2b;
+      padding-bottom: 18px;
+    }
+    .s1-brand {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+    .s1-brand img {
+      width: 40px;
+      height: 40px;
+      display: block;
+      border: 1px solid #3a3a3a;
+    }
+    .s1-brand-name {
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 28px;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      color: #ebebeb;
+    }
+    .s1-step-tag {
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 24px;
+      letter-spacing: 0.08em;
+      color: #b5b5b5;
+      border: 1px solid #383838;
+      background: #161616;
+      padding: 7px 16px;
+    }
+    .s1-score-rail {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      border: 1px solid #4e4e4e;
+      background: #161616;
+      padding: 10px 22px;
+    }
+    .s1-score-label {
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 22px;
+      letter-spacing: 0.08em;
+      color: #9c9c9c;
+    }
+    .s1-score-num {
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 32px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      color: #ebebeb;
+      min-width: 84px;
+      text-align: right;
+    }
+    .s1-score-track {
+      width: 180px;
+      height: 14px;
+      background: #0a0a0a;
+      border: 1px solid #3a3a3a;
+      overflow: hidden;
+    }
+    .s1-score-fill {
+      width: 100%;
+      height: 100%;
+      background: #ebebeb;
+      transform-origin: left center;
+    }
+    .s1-hero-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 32px;
+    }
+    .s1-headline {
+      font-size: 56px;
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      line-height: 1.06;
+      color: #ebebeb;
+    }
+    .s1-mic-pill {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      border: 1px solid #ebebeb;
+      background: #161616;
+      padding: 14px 24px;
+      flex-shrink: 0;
+    }
+    .s1-rec-dot {
+      width: 14px;
+      height: 14px;
+      background: #ebebeb;
+    }
+    .s1-mic-label {
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 24px;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      color: #ebebeb;
+    }
+    .s1-wave {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      height: 36px;
+    }
+    .s1-wbar {
+      width: 5px;
+      height: 34px;
+      background: #ebebeb;
+      transform-origin: center center;
+    }
+    .s1-card {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      border: 1px solid #3c3c3c;
+      background: #161616;
+      position: relative;
+    }
+    .s1-card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid #2b2b2b;
+      padding: 16px 32px;
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 23px;
+      letter-spacing: 0.08em;
+    }
+    .s1-card-title {
+      color: #b5b5b5;
+    }
+    .s1-repair-badge {
+      background: #ebebeb;
+      color: #0a0a0a;
+      font-weight: 700;
+      padding: 6px 18px;
+      font-size: 22px;
+      letter-spacing: 0.06em;
+      opacity: 0;
+    }
+    .s1-transcript-box {
+      padding: 32px 36px;
+      background: #0e0e0e;
+      border-bottom: 1px solid #2b2b2b;
+      min-height: 195px;
+      position: relative;
+    }
+    .s1-speech-line {
+      font-size: 38px;
+      line-height: 1.4;
+      font-weight: 500;
+      letter-spacing: -0.015em;
+      color: #ebebeb;
+    }
+    .s1-stutter {
+      color: #828282;
+      text-decoration: line-through;
+      margin-right: 10px;
+    }
+    .s1-tentative {
+      color: #828282;
+      font-style: italic;
+    }
+    .s1-caret {
+      display: inline-block;
+      width: 4px;
+      height: 36px;
+      background: #ebebeb;
+      vertical-align: middle;
+      margin-left: 8px;
+    }
+    .s1-inspector {
+      flex: 1;
+      padding: 26px 36px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      position: relative;
+      background: #141414;
+    }
+    .s1-insp-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 22px;
+      letter-spacing: 0.08em;
+      color: #9c9c9c;
+    }
+    .s1-insp-text {
+      font-size: 33px;
+      line-height: 1.46;
+      color: #d6d6d6;
+      margin: 14px 0;
+    }
+    .s1-solid-word {
+      color: #ebebeb;
+      border-bottom: 2px solid #ebebeb;
+      padding-bottom: 2px;
+    }
+    .s1-dotted-word {
+      display: inline-block;
+      color: #ebebeb;
+      border: 1px solid #4a4a4a;
+      border-bottom: 3px dotted #ebebeb;
+      padding: 3px 12px;
+      background: #242424;
+      font-weight: 700;
+    }
+    .s1-upgraded-word {
+      display: inline-block;
+      background: #ebebeb;
+      color: #0a0a0a;
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 28px;
+      font-weight: 700;
+      padding: 4px 14px;
+      vertical-align: baseline;
+    }
+    .s1-popover {
+      position: absolute;
+      left: 380px;
+      top: 132px;
+      width: 820px;
+      background: #0a0a0a;
+      border: 2px solid #ebebeb;
+      padding: 18px 24px;
+      z-index: 12;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      opacity: 0;
+    }
+    .s1-pop-kicker {
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 21px;
+      letter-spacing: 0.08em;
+      color: #9c9c9c;
+    }
+    .s1-pop-opt {
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 28px;
+      padding: 14px 20px;
+      border: 1px solid #3c3c3c;
+      background: #161616;
+      color: #ebebeb;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .s1-spec-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-top: 1px solid #2b2b2b;
+      padding-top: 20px;
+      gap: 28px;
+    }
+    .s1-spec-metrics {
+      display: flex;
+      align-items: center;
+      gap: 32px;
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 28px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      font-variant-numeric: tabular-nums;
+    }
+    .s1-spec-dim {
+      color: #9c9c9c;
+    }
+    .s1-spec-track {
+      width: 440px;
+      height: 18px;
+      background: #0a0a0a;
+      border: 1px solid #4a4a4a;
+      overflow: hidden;
+    }
+    .s1-spec-fill {
+      width: 100%;
+      height: 100%;
+      background: #ebebeb;
+      transform-origin: left center;
+    }
+    .s1-cursor {
+      position: absolute;
+      left: 0;
+      top: 0;
+      width: 42px;
+      height: 42px;
+      z-index: 30;
+      pointer-events: none;
+      opacity: 0;
+    }
+    .s1-ring {
+      position: absolute;
+      left: 0;
+      top: 0;
+      width: 56px;
+      height: 56px;
+      border: 2px solid #ebebeb;
+      border-radius: 50%;
+      z-index: 25;
+      pointer-events: none;
+      opacity: 0;
+    }
+  </style>
+
+  <div id="root" data-composition-id="scene01" data-width="1920" data-height="1080">
+    <div class="s1-bg" data-layout-ignore></div>
+
+    <div class="s1-stage" id="s1-stage">
+      <div class="s1-topbar">
+        <div class="s1-brand">
+          <img src="assets/icons/brand.png" alt="PromptForge" />
+          <span class="s1-brand-name">PROMPTFORGE v0.3</span>
+          <span class="s1-step-tag" data-layout-ignore>01 // SPEAK &amp; REPAIR</span>
+        </div>
+        <div class="s1-score-rail">
+          <span class="s1-score-label" data-layout-ignore>PROMPT QUALITY</span>
+          <div class="s1-score-track">
+            <div class="s1-score-fill" id="s1-qfill"></div>
+          </div>
+          <span class="s1-score-num" id="s1-qnum">35%</span>
+        </div>
+      </div>
+
+      <div class="s1-hero-row">
+        <h1 class="s1-headline">Speak rough. Repair live.</h1>
+        <div class="s1-mic-pill" id="s1-mic-pill">
+          <span class="s1-rec-dot" id="s1-recdot"></span>
+          <span class="s1-mic-label" data-layout-ignore>WHISPER · RNNOISE DSP</span>
+          <div class="s1-wave" id="s1-wave" data-layout-ignore>
+            <div class="s1-wbar"></div>
+            <div class="s1-wbar"></div>
+            <div class="s1-wbar"></div>
+            <div class="s1-wbar"></div>
+            <div class="s1-wbar"></div>
+            <div class="s1-wbar"></div>
+            <div class="s1-wbar"></div>
+            <div class="s1-wbar"></div>
+            <div class="s1-wbar"></div>
+            <div class="s1-wbar"></div>
+            <div class="s1-wbar"></div>
+            <div class="s1-wbar"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="s1-card">
+        <div class="s1-card-head">
+          <span class="s1-card-title" data-layout-ignore>01 // SPOKEN INPUT · REAL-TIME TRANSCRIPTION</span>
+          <span class="s1-repair-badge" id="s1-repair-badge" data-layout-ignore>AUTO-REPAIR: 2 STUTTERS CLEANED</span>
+        </div>
+
+        <div class="s1-transcript-box">
+          <div class="s1-speech-line" id="s1-raw-line">
+            <span class="s1-stutter" id="s1-stutter">uh make make</span>
+            <span>melee combat in my UE5 game feel snappy</span>
+            <span class="s1-tentative" id="s1-tentative"> with parries and fix this crash log</span>
+            <span class="s1-caret" id="s1-caret"></span>
+          </div>
+        </div>
+
+        <div class="s1-inspector">
+          <div class="s1-insp-head" data-layout-ignore>
+            <span>PRECISION INSPECTOR · CLICK DOTTED WORDS TO UPGRADE</span>
+            <span>DOTTED = VAGUE · SOLID = TECHNICAL</span>
+          </div>
+
+          <div class="s1-insp-text" id="s1-insp-before">
+            Build <span class="s1-solid-word">melee combat</span> in my
+            <span class="s1-solid-word">UE5</span> game that feels
+            <span class="s1-dotted-word" id="s1-snappy-word">snappy</span>
+            with <span class="s1-solid-word">parries</span> and fix this
+            <span class="s1-solid-word">crash log</span>.
+          </div>
+
+          <div class="s1-insp-text" id="s1-insp-after" style="position: absolute; left: 36px; right: 36px; top: 64px; opacity: 0;">
+            Build <span class="s1-solid-word">UE5 melee combat</span> with
+            <span class="s1-upgraded-word">60–120 FPS HITSTOP &amp; INPUT BUFFER</span>
+            for <span class="s1-solid-word">parries</span> + fix <span class="s1-solid-word">crash log</span>.
+          </div>
+
+          <div class="s1-popover" id="s1-popover" data-layout-allow-occlusion>
+            <div class="s1-pop-kicker" data-layout-ignore>UPGRADE VAGUE WORD: "SNAPPY"</div>
+            <div class="s1-pop-opt" id="s1-opt-1">
+              <span>60–120 FPS hitstop &amp; input buffer</span>
+              <span>+33</span>
+            </div>
+            <div class="s1-pop-opt" data-layout-ignore>
+              <span>Sub-16ms input-to-hitbox cancel</span>
+              <span>+26</span>
+            </div>
+          </div>
+
+          <div class="s1-spec-bar">
+            <div class="s1-spec-metrics">
+              <span>SPECIFICITY <span id="s1-spec-val">41/100</span></span>
+              <span class="s1-spec-dim">SLOP <span id="s1-slop-val">3</span></span>
+              <span class="s1-spec-dim" id="s1-verif-val">VERIFIABLE —</span>
+            </div>
+            <div class="s1-spec-track">
+              <div class="s1-spec-fill" id="s1-spec-fill"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="s1-ring" id="s1-ring" data-layout-ignore></div>
+    <svg class="s1-cursor" id="s1-cursor" viewBox="0 0 36 36" fill="none" data-layout-ignore>
+      <path d="M5 3L5 30L12.5 22.5L18 33L22.5 31L17 20.5L28 20.5L5 3Z" fill="#EBEBEB" stroke="#0A0A0A" stroke-width="2.5" stroke-linejoin="miter" />
+    </svg>
+  </div>
+
+  <script>
+    // Measure exact pixel centers BEFORE any transforms so cursor tip ALWAYS lands dead-center on target
+    const s1Root = document.querySelector('[data-composition-id="scene01"]');
+    function s1Hit(sel, fx = 0.5, fy = 0.5) {
+      const rr = s1Root.getBoundingClientRect();
+      const el = s1Root.querySelector(sel);
+      const br = el.getBoundingClientRect();
+      const px = (br.left - rr.left) + br.width * fx;
+      const py = (br.top - rr.top) + br.height * fy;
+      return { x: Math.round(px - 6), y: Math.round(py - 4), rx: Math.round(px - 28), ry: Math.round(py - 28) };
+    }
+    const pSnappy = s1Hit("#s1-snappy-word", 0.52, 0.52);
+    const pOpt1 = s1Hit("#s1-opt-1", 0.52, 0.5);
+
+    gsap.set("#s1-qfill", { scaleX: 0.35 });
+    gsap.set("#s1-spec-fill", { scaleX: 0.41 });
+    gsap.set("#s1-repair-badge", { opacity: 0, y: -8 });
+    gsap.set("#s1-popover", { opacity: 0, y: 12, scale: 0.97 });
+    gsap.set("#s1-ring", { opacity: 0, scale: 0.2 });
+    gsap.set("#s1-cursor", { x: 1480, y: 880, opacity: 0 });
+
+    const tl = gsap.timeline({ paused: true });
+
+    const bars = document.querySelectorAll("#s1-wave .s1-wbar");
+    const heights = [0.35, 0.85, 0.55, 1.0, 0.7, 0.45, 0.95, 0.65, 0.4, 0.9, 0.6, 0.3];
+    bars.forEach((bar, i) => {
+      const base = heights[i % heights.length];
+      tl.fromTo(bar, { scaleY: base * 0.45 }, { scaleY: base, duration: 0.22, ease: "sine.inOut", repeat: 11, yoyo: true }, (i % 4) * 0.04);
+      tl.to(bar, { scaleY: 0.18, duration: 0.3, ease: "power2.out" }, 2.9);
+    });
+
+    tl.fromTo("#s1-caret", { opacity: 1 }, { opacity: 0.15, duration: 0.35, repeat: 6, yoyo: true, ease: "none" }, 0);
+    tl.to("#s1-caret", { opacity: 0, duration: 0.15 }, 2.6);
+    tl.fromTo("#s1-tentative", { color: "#7A7A7A" }, { color: "#EBEBEB", duration: 0.65, ease: "power2.out" }, 1.0);
+
+    // 1.9s: AUTO-REPAIR SPEECH
+    tl.fromTo("#s1-stutter", { opacity: 1 }, { opacity: 0.25, duration: 0.22, ease: "power3.out" }, 1.9);
+    tl.fromTo("#s1-repair-badge", { opacity: 0, y: -8 }, { opacity: 1, y: 0, duration: 0.24, ease: "power4.out" }, 1.9);
+
+    // 2.55s -> 3.32s: Cursor arrives dead-center ON "snappy", hovers visibly for 0.18s, then clicks at 3.50s!
+    tl.fromTo("#s1-cursor", { opacity: 0, x: 1480, y: 880 }, { opacity: 1, x: pSnappy.x, y: pSnappy.y, duration: 0.77, ease: "power3.inOut" }, 2.55);
+    tl.fromTo("#s1-snappy-word", { backgroundColor: "#242424", color: "#EBEBEB", borderColor: "#4A4A4A" }, { backgroundColor: "#EBEBEB", color: "#0A0A0A", borderColor: "#EBEBEB", duration: 0.12 }, 3.34);
+
+    // 3.50s: Click "snappy" -> popover opens!
+    tl.fromTo("#s1-cursor", { scale: 1 }, { scale: 0.84, duration: 0.07, yoyo: true, repeat: 1, ease: "power2.inOut", immediateRender: false }, 3.5);
+    tl.fromTo("#s1-ring", { x: pSnappy.rx, y: pSnappy.ry, scale: 0.2, opacity: 0.95 }, { scale: 1.8, opacity: 0, duration: 0.38, ease: "power3.out", immediateRender: false }, 3.52);
+    tl.fromTo("#s1-popover", { opacity: 0, y: 12, scale: 0.97 }, { opacity: 1, y: 0, scale: 1, duration: 0.24, ease: "power4.out" }, 3.55);
+
+    // 3.90s -> 4.46s: Cursor glides dead-center ON Option #1, hovers visibly for 0.22s, clicks at 4.70s!
+    tl.to("#s1-cursor", { x: pOpt1.x, y: pOpt1.y, duration: 0.56, ease: "power3.inOut" }, 3.9);
+    tl.fromTo("#s1-opt-1", { backgroundColor: "#161616", color: "#EBEBEB", borderColor: "#3C3C3C" }, { backgroundColor: "#EBEBEB", color: "#0A0A0A", borderColor: "#EBEBEB", duration: 0.12, ease: "power2.out" }, 4.46);
+
+    // 4.70s: Confirm click!
+    tl.fromTo("#s1-cursor", { scale: 1 }, { scale: 0.84, duration: 0.07, yoyo: true, repeat: 1, ease: "power2.inOut", immediateRender: false }, 4.68);
+    tl.fromTo("#s1-ring", { x: pOpt1.rx, y: pOpt1.ry, scale: 0.2, opacity: 0.95 }, { scale: 1.9, opacity: 0, duration: 0.38, ease: "power3.out", immediateRender: false }, 4.7);
+    tl.to("#s1-popover", { opacity: 0, y: -8, scale: 0.97, duration: 0.2, ease: "power3.in" }, 4.76);
+    tl.fromTo("#s1-insp-before", { opacity: 1 }, { opacity: 0, duration: 0.16, ease: "power2.in" }, 4.76);
+    tl.fromTo("#s1-insp-after", { opacity: 0, y: 6 }, { opacity: 1, y: 0, duration: 0.24, ease: "power4.out" }, 4.86);
+
+    const specEl = document.getElementById("s1-spec-val");
+    const slopEl = document.getElementById("s1-slop-val");
+    const verifEl = document.getElementById("s1-verif-val");
+    const qnumEl = document.getElementById("s1-qnum");
+    const counters = { spec: 41, slop: 3, q: 35 };
+
+    tl.fromTo(
+      counters,
+      { spec: 41, slop: 3, q: 35 },
+      {
+        spec: 74,
+        slop: 0,
+        q: 52,
+        duration: 0.65,
+        ease: "power3.out",
+        onUpdate: () => {
+          specEl.textContent = `${Math.round(counters.spec)}/100`;
+          slopEl.textContent = `${Math.round(counters.slop)}`;
+          verifEl.textContent = counters.spec > 60 ? "VERIFIABLE ✓" : "VERIFIABLE —";
+          qnumEl.textContent = `${Math.round(counters.q)}%`;
+        },
+      },
+      4.8
+    );
+    tl.fromTo("#s1-spec-fill", { scaleX: 0.41 }, { scaleX: 0.74, duration: 0.65, ease: "power3.out" }, 4.8);
+    tl.fromTo("#s1-qfill", { scaleX: 0.35 }, { scaleX: 0.52, duration: 0.65, ease: "power3.out" }, 4.8);
+
+    tl.to("#s1-cursor", { x: 1500, y: 620, opacity: 0.35, duration: 0.7, ease: "power2.inOut" }, 6.3);
+    tl.to({}, { duration: 7.5 }, 0);
+
+    window.__timelines["scene01"] = tl;
+  </script>
+</template>

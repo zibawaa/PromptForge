@@ -78,16 +78,12 @@ export const PrecisionEditor: React.FC<PrecisionEditorProps> = ({
   return (
     <div className="border-t border-[var(--line)] bg-[#0A0A0A]/55">
       {/* Annotated Precision Strip + Inline Picker when spans exist */}
-      {report.spans.length > 0 && (
-        <div className="space-y-2.5 border-b border-[var(--line)] px-5 py-3">
+      {weakSpans.length > 0 && (
+        <div className="space-y-2 border-b border-[var(--line)] px-5 py-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] tracking-[0.12em] text-[var(--ink-3)] uppercase">
             <span>
-              PRECISION INSPECTOR ·{" "}
-              {weakSpans.length > 0
-                ? `${weakSpans.length} CLICK-TO-UPGRADE DOTTED WORDS`
-                : "ALL DETECTED TERMS SHARP"}
+              PRECISION · {weakSpans.length} VAGUE WORD{weakSpans.length === 1 ? "" : "S"} (CLICK TO SHARPEN)
             </span>
-            <span>DOTTED = VAGUE · SOLID = TECHNICAL / SYMBOL</span>
           </div>
 
           <div className="text-[13px] leading-relaxed text-[var(--ink-2)]">

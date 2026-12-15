@@ -1,0 +1,507 @@
+<template>
+  <style>
+    #root {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      font-family: "Inter", sans-serif;
+      color: #ebebeb;
+    }
+    .s3-bg {
+      position: absolute;
+      inset: 0;
+      background: #0a0a0a;
+    }
+    .s3-stage {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      padding: 36px 56px 38px;
+      gap: 20px;
+    }
+    .s3-topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid #2b2b2b;
+      padding-bottom: 18px;
+    }
+    .s3-brand {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+    .s3-brand img {
+      width: 40px;
+      height: 40px;
+      display: block;
+      border: 1px solid #3a3a3a;
+    }
+    .s3-brand-name {
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 28px;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+    }
+    .s3-step-tag {
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 24px;
+      letter-spacing: 0.08em;
+      color: #b5b5b5;
+      border: 1px solid #383838;
+      background: #161616;
+      padding: 7px 16px;
+    }
+    .s3-score-rail {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      border: 1px solid #4e4e4e;
+      background: #161616;
+      padding: 10px 22px;
+    }
+    .s3-score-label {
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 22px;
+      letter-spacing: 0.08em;
+      color: #9c9c9c;
+    }
+    .s3-score-num {
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 32px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      min-width: 84px;
+      text-align: right;
+    }
+    .s3-score-track {
+      width: 180px;
+      height: 14px;
+      background: #0a0a0a;
+      border: 1px solid #3a3a3a;
+      overflow: hidden;
+    }
+    .s3-score-fill {
+      width: 100%;
+      height: 100%;
+      background: #ebebeb;
+      transform-origin: left center;
+    }
+    .s3-headline-row {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+    }
+    .s3-headline {
+      font-size: 50px;
+      font-weight: 700;
+      letter-spacing: -0.03em;
+    }
+    .s3-sub {
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 22px;
+      color: #9c9c9c;
+      letter-spacing: 0.08em;
+    }
+    .s3-controls-panel {
+      border: 1px solid #404040;
+      background: #161616;
+      padding: 20px 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .s3-ctrl-row {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      flex-wrap: nowrap;
+    }
+    .s3-select {
+      border: 1px solid #464646;
+      background: #0a0a0a;
+      color: #ebebeb;
+      padding: 13px 18px;
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 22px;
+      font-weight: 600;
+      letter-spacing: 0.03em;
+      white-space: nowrap;
+    }
+    .s3-brief-strip {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-top: 1px solid #2b2b2b;
+      padding-top: 16px;
+      gap: 14px;
+    }
+    .s3-brief-pills {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .s3-brief-btn {
+      border: 1px solid #3c3c3c;
+      background: #0a0a0a;
+      color: #b5b5b5;
+      padding: 10px 18px;
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 21px;
+      letter-spacing: 0.06em;
+    }
+    .s3-forge-btn {
+      background: #ebebeb;
+      color: #0a0a0a;
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 24px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      padding: 12px 30px;
+      border: 2px solid #ebebeb;
+    }
+    .s3-brief-card {
+      flex: 1;
+      border: 1px solid #4e4e4e;
+      background: #141414;
+      padding: 24px 28px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .s3-brief-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid #2b2b2b;
+      padding-bottom: 14px;
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 23px;
+      letter-spacing: 0.06em;
+    }
+    .s3-brief-head-left {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+    .s3-brief-head-left img {
+      width: 30px;
+      height: 30px;
+      display: block;
+    }
+    .s3-auto-badge {
+      border: 1px solid #4e4e4e;
+      background: #0a0a0a;
+      padding: 6px 14px;
+      font-size: 20px;
+      color: #b5b5b5;
+    }
+    .s3-brief-section {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .s3-sec-kicker {
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 20px;
+      letter-spacing: 0.08em;
+      color: #8f8f8f;
+    }
+    .s3-chip-grid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    .s3-chip {
+      border: 1px solid #3c3c3c;
+      background: #0a0a0a;
+      color: #b5b5b5;
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 23px;
+      padding: 12px 20px;
+    }
+    .s3-chip-on {
+      border-color: #ebebeb;
+      background: #ebebeb;
+      color: #0a0a0a;
+      font-weight: 700;
+    }
+    .s3-ai-menu {
+      position: absolute;
+      left: 382px;
+      top: 292px;
+      width: 490px;
+      background: #0a0a0a;
+      border: 2px solid #ebebeb;
+      z-index: 20;
+      display: flex;
+      flex-direction: column;
+      opacity: 0;
+    }
+    .s3-ai-item {
+      padding: 13px 20px;
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 22px;
+      border-bottom: 1px solid #262626;
+      color: #b5b5b5;
+      display: flex;
+      justify-content: space-between;
+    }
+    .s3-ai-item:last-child {
+      border-bottom: none;
+    }
+    .s3-cursor {
+      position: absolute;
+      left: 0;
+      top: 0;
+      width: 42px;
+      height: 42px;
+      z-index: 35;
+      pointer-events: none;
+    }
+    .s3-ring {
+      position: absolute;
+      left: 0;
+      top: 0;
+      width: 56px;
+      height: 56px;
+      border: 2px solid #ebebeb;
+      border-radius: 50%;
+      z-index: 30;
+      pointer-events: none;
+      opacity: 0;
+    }
+  </style>
+
+  <div id="root" data-composition-id="scene03" data-width="1920" data-height="1080">
+    <div class="s3-bg" data-layout-ignore></div>
+
+    <div class="s3-stage">
+      <div class="s3-topbar">
+        <div class="s3-brand">
+          <img src="assets/icons/brand.png" alt="PromptForge" />
+          <span class="s3-brand-name">PROMPTFORGE v0.3</span>
+          <span class="s3-step-tag" data-layout-ignore>03 // DIAL EVERY SETTING</span>
+        </div>
+        <div class="s3-score-rail">
+          <span class="s3-score-label" data-layout-ignore>PROMPT QUALITY</span>
+          <div class="s3-score-track">
+            <div class="s3-score-fill" id="s3-qfill"></div>
+          </div>
+          <span class="s3-score-num" id="s3-qnum">60%</span>
+        </div>
+      </div>
+
+      <div class="s3-headline-row">
+        <h1 class="s3-headline">Tune depth, AI syntax, engine &amp; brief.</h1>
+        <span class="s3-sub" data-layout-ignore>6 AI DIALECTS · 5 INTERACTIVE BRIEFS</span>
+      </div>
+
+      <div class="s3-controls-panel">
+        <div class="s3-ctrl-row">
+          <div class="s3-select" id="s3-depth" style="min-width: 325px;">DEPTH: AUTO</div>
+          <div class="s3-select" id="s3-ai">AI: CLAUDE (XML)</div>
+          <div class="s3-select" id="s3-mode">MODE: CODING AGENT</div>
+          <div class="s3-select" id="s3-engine" style="min-width: 315px;">ENGINE: NONE</div>
+          <div class="s3-select" id="s3-web">[ ] WEB RESEARCH</div>
+        </div>
+
+        <div class="s3-brief-strip">
+          <div class="s3-brief-pills">
+            <span class="s3-brief-btn">VIDEO BRIEF</span>
+            <span class="s3-brief-btn" id="s3-game-btn">GAME BRIEF</span>
+            <span class="s3-brief-btn">WEB BRIEF</span>
+            <span class="s3-brief-btn">DECK BRIEF</span>
+            <span class="s3-brief-btn">BUG BRIEF</span>
+          </div>
+          <div class="s3-forge-btn" id="s3-forge-btn">FORGE PROMPT -&gt;</div>
+        </div>
+      </div>
+
+      <div class="s3-brief-card" id="s3-brief-card">
+        <div class="s3-brief-head">
+          <div class="s3-brief-head-left">
+            <img src="assets/icons/engine.png" alt="Engine" />
+            <span>01C // GAME &amp; ENGINE CONTEXT BRIEF</span>
+          </div>
+          <span class="s3-auto-badge">AUTO-DETECTED GAME INTENT · AST 412 SYMBOLS</span>
+        </div>
+
+        <div class="s3-brief-section">
+          <span class="s3-sec-kicker">01 // GENRE, ENGINE STACK &amp; CAMERA</span>
+          <div class="s3-chip-grid">
+            <span class="s3-chip s3-chip-on">3rd-Person Action / Soulslike</span>
+            <span class="s3-chip s3-chip-on">Unreal Engine 5 (C++)</span>
+            <span class="s3-chip">Unity (C#)</span>
+            <span class="s3-chip">Godot 4</span>
+            <span class="s3-chip">CAMERA: Over-Shoulder</span>
+          </div>
+        </div>
+
+        <div class="s3-brief-section">
+          <span class="s3-sec-kicker">02 // CORE FEATURES &amp; GAME FEEL TARGET</span>
+          <div class="s3-chip-grid">
+            <span class="s3-chip" id="s3-pill-1">+ Melee Parrying</span>
+            <span class="s3-chip" id="s3-pill-2">+ Hitstop &amp; Screen Shake</span>
+            <span class="s3-chip" id="s3-pill-3">+ Input Buffering</span>
+            <span class="s3-chip">Dodge &amp; I-Frames</span>
+            <span class="s3-chip s3-chip-on">PC · 60–120 FPS</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="s3-ai-menu" id="s3-ai-menu" data-layout-allow-occlusion data-layout-ignore>
+      <div class="s3-ai-item" id="s3-ai-opt-0"><span>AI: CLAUDE (XML)</span><span>TAGS</span></div>
+      <div class="s3-ai-item" id="s3-ai-opt-1"><span>AI: CHATGPT (MARKDOWN)</span><span>STRUCTURED</span></div>
+      <div class="s3-ai-item" id="s3-ai-opt-2"><span>AI: GEMINI (PTCF)</span><span>PERSONA</span></div>
+      <div class="s3-ai-item" id="s3-ai-opt-3"><span>AI: DEEPSEEK (ZERO-SHOT)</span><span>DIRECT</span></div>
+      <div class="s3-ai-item" id="s3-ai-opt-4"><span>AI: KIMI (4-BLOCK)</span><span>CONTEXT</span></div>
+      <div class="s3-ai-item" id="s3-ai-opt-5"><span>AI: VIDEO AI (SHOT PROSE)</span><span>CINEMA</span></div>
+    </div>
+
+    <div class="s3-ring" id="s3-ring" data-layout-ignore></div>
+    <svg class="s3-cursor" id="s3-cursor" viewBox="0 0 36 36" fill="none" data-layout-ignore>
+      <path d="M5 3L5 30L12.5 22.5L18 33L22.5 31L17 20.5L28 20.5L5 3Z" fill="#EBEBEB" stroke="#0A0A0A" stroke-width="2.5" stroke-linejoin="miter" />
+    </svg>
+  </div>
+
+  <script>
+    const s3Root = document.querySelector('[data-composition-id="scene03"]');
+    // Align AI menu directly underneath #s3-ai before measuring
+    const rr0 = s3Root.getBoundingClientRect();
+    const aiRect = s3Root.querySelector("#s3-ai").getBoundingClientRect();
+    const aiMenuEl = s3Root.querySelector("#s3-ai-menu");
+    aiMenuEl.style.left = `${Math.round(aiRect.left - rr0.left)}px`;
+    aiMenuEl.style.top = `${Math.round(aiRect.bottom - rr0.top + 6)}px`;
+
+    function s3Hit(sel, fx = 0.5, fy = 0.5) {
+      const rr = s3Root.getBoundingClientRect();
+      const el = s3Root.querySelector(sel);
+      const br = el.getBoundingClientRect();
+      const px = (br.left - rr.left) + br.width * fx;
+      const py = (br.top - rr.top) + br.height * fy;
+      return { x: Math.round(px - 6), y: Math.round(py - 4), rx: Math.round(px - 28), ry: Math.round(py - 28) };
+    }
+
+    // Measure every target BEFORE transforms! Fixed min-width on #s3-depth & #s3-engine keeps row layout rock-solid!
+    const pDepth = s3Hit("#s3-depth");
+    const pAi = s3Hit("#s3-ai");
+    const pAi0 = s3Hit("#s3-ai-opt-0");
+    const pAi1 = s3Hit("#s3-ai-opt-1");
+    const pAi2 = s3Hit("#s3-ai-opt-2");
+    const pEngine = s3Hit("#s3-engine");
+    const pWeb = s3Hit("#s3-web");
+    const pGame = s3Hit("#s3-game-btn");
+    const pPill1 = s3Hit("#s3-pill-1");
+    const pPill2 = s3Hit("#s3-pill-2");
+    const pPill3 = s3Hit("#s3-pill-3");
+    const pForge = s3Hit("#s3-forge-btn");
+
+    gsap.set("#s3-qfill", { scaleX: 0.60 });
+    gsap.set("#s3-ai-menu", { opacity: 0, y: -10 });
+    gsap.set("#s3-brief-card", { opacity: 0.28, y: 18 });
+    gsap.set("#s3-ring", { opacity: 0, scale: 0.2 });
+    gsap.set("#s3-cursor", { x: pDepth.x - 100, y: pDepth.y + 80, opacity: 1 });
+
+    const tl = gsap.timeline({ paused: true });
+
+    const depthEl = document.getElementById("s3-depth");
+    const engineEl = document.getElementById("s3-engine");
+    const webEl = document.getElementById("s3-web");
+    const qnumEl = document.getElementById("s3-qnum");
+
+    // 0.70s: Arrive ON DEPTH (at 0.56s), hover 0.14s, click at 0.70s!
+    tl.to("#s3-cursor", { x: pDepth.x, y: pDepth.y, duration: 0.46, ease: "power3.inOut" }, 0.1);
+    tl.fromTo("#s3-cursor", { scale: 1 }, { scale: 0.84, duration: 0.06, yoyo: true, repeat: 1, immediateRender: false }, 0.68);
+    tl.fromTo("#s3-ring", { x: pDepth.rx, y: pDepth.ry, scale: 0.2, opacity: 0.95 }, { scale: 1.8, opacity: 0, duration: 0.34, ease: "power3.out", immediateRender: false }, 0.7);
+    const depthState = { v: 0 };
+    tl.fromTo(depthState, { v: 0 }, {
+      v: 1, duration: 0.05,
+      onUpdate: () => { depthEl.textContent = depthState.v > 0.5 ? "DEPTH: 05 MASTER SPEC" : "DEPTH: AUTO"; }
+    }, 0.7);
+    tl.fromTo("#s3-depth", { backgroundColor: "#0A0A0A", color: "#EBEBEB", borderColor: "#464646" }, { backgroundColor: "#EBEBEB", color: "#0A0A0A", borderColor: "#EBEBEB", duration: 0.16 }, 0.7);
+
+    // 1.75s: Arrive ON AI selector (at 1.60s), click at 1.75s -> dropdown opens
+    tl.to("#s3-cursor", { x: pAi.x, y: pAi.y, duration: 0.52, ease: "power3.inOut" }, 1.08);
+    tl.fromTo("#s3-cursor", { scale: 1 }, { scale: 0.84, duration: 0.06, yoyo: true, repeat: 1, immediateRender: false }, 1.73);
+    tl.fromTo("#s3-ring", { x: pAi.rx, y: pAi.ry, scale: 0.2, opacity: 0.95 }, { scale: 1.8, opacity: 0, duration: 0.34, ease: "power3.out", immediateRender: false }, 1.75);
+    tl.fromTo("#s3-ai-menu", { opacity: 0, y: -10 }, { opacity: 1, y: 0, duration: 0.2, ease: "power4.out" }, 1.75);
+
+    // Hover ChatGPT -> Gemini -> Lock Claude XML at exact option centers!
+    tl.to("#s3-cursor", { x: pAi1.x, y: pAi1.y, duration: 0.28, ease: "power2.inOut" }, 1.96);
+    tl.fromTo("#s3-ai-opt-1", { backgroundColor: "#0A0A0A", color: "#B5B5B5" }, { backgroundColor: "#242424", color: "#EBEBEB", duration: 0.1 }, 2.18);
+    tl.to("#s3-ai-opt-1", { backgroundColor: "#0A0A0A", color: "#B5B5B5", duration: 0.08 }, 2.42);
+
+    tl.to("#s3-cursor", { x: pAi2.x, y: pAi2.y, duration: 0.22, ease: "power2.inOut" }, 2.34);
+    tl.fromTo("#s3-ai-opt-2", { backgroundColor: "#0A0A0A", color: "#B5B5B5" }, { backgroundColor: "#242424", color: "#EBEBEB", duration: 0.1 }, 2.48);
+    tl.to("#s3-ai-opt-2", { backgroundColor: "#0A0A0A", color: "#B5B5B5", duration: 0.08 }, 2.66);
+
+    tl.to("#s3-cursor", { x: pAi0.x, y: pAi0.y, duration: 0.22, ease: "power2.inOut" }, 2.60);
+    tl.fromTo("#s3-ai-opt-0", { backgroundColor: "#0A0A0A", color: "#B5B5B5" }, { backgroundColor: "#EBEBEB", color: "#0A0A0A", duration: 0.1 }, 2.74);
+    tl.fromTo("#s3-cursor", { scale: 1 }, { scale: 0.84, duration: 0.06, yoyo: true, repeat: 1, immediateRender: false }, 2.84);
+    tl.fromTo("#s3-ring", { x: pAi0.rx, y: pAi0.ry, scale: 0.2, opacity: 0.95 }, { scale: 1.8, opacity: 0, duration: 0.34, ease: "power3.out", immediateRender: false }, 2.86);
+    tl.to("#s3-ai-menu", { opacity: 0, y: -8, duration: 0.18, ease: "power2.in" }, 2.98);
+    tl.fromTo("#s3-ai", { borderColor: "#464646" }, { borderColor: "#EBEBEB", duration: 0.16 }, 2.98);
+
+    // 3.65s: Arrive ON ENGINE (at 3.52s), click at 3.65s -> BOSS_RUSH_UE5
+    tl.to("#s3-cursor", { x: pEngine.x, y: pEngine.y, duration: 0.44, ease: "power3.inOut" }, 3.08);
+    tl.fromTo("#s3-cursor", { scale: 1 }, { scale: 0.84, duration: 0.06, yoyo: true, repeat: 1, immediateRender: false }, 3.63);
+    tl.fromTo("#s3-ring", { x: pEngine.rx, y: pEngine.ry, scale: 0.2, opacity: 0.95 }, { scale: 1.8, opacity: 0, duration: 0.34, ease: "power3.out", immediateRender: false }, 3.65);
+    const engState = { v: 0 };
+    tl.fromTo(engState, { v: 0 }, {
+      v: 1, duration: 0.05,
+      onUpdate: () => { engineEl.textContent = engState.v > 0.5 ? "ENGINE: BOSS_RUSH_UE5" : "ENGINE: NONE"; }
+    }, 3.65);
+    tl.fromTo("#s3-engine", { backgroundColor: "#0A0A0A", color: "#EBEBEB", borderColor: "#464646" }, { backgroundColor: "#EBEBEB", color: "#0A0A0A", borderColor: "#EBEBEB", duration: 0.16 }, 3.65);
+
+    // 4.25s: Arrive ON WEB RESEARCH (at 4.14s), click at 4.25s -> [✓]
+    tl.to("#s3-cursor", { x: pWeb.x, y: pWeb.y, duration: 0.34, ease: "power3.inOut" }, 3.80);
+    tl.fromTo("#s3-cursor", { scale: 1 }, { scale: 0.84, duration: 0.06, yoyo: true, repeat: 1, immediateRender: false }, 4.23);
+    tl.fromTo("#s3-ring", { x: pWeb.rx, y: pWeb.ry, scale: 0.2, opacity: 0.95 }, { scale: 1.8, opacity: 0, duration: 0.34, ease: "power3.out", immediateRender: false }, 4.25);
+    const webState = { v: 0 };
+    tl.fromTo(webState, { v: 0 }, {
+      v: 1, duration: 0.05,
+      onUpdate: () => { webEl.textContent = webState.v > 0.5 ? "[✓] WEB RESEARCH" : "[ ] WEB RESEARCH"; }
+    }, 4.25);
+    tl.fromTo("#s3-web", { borderColor: "#464646" }, { borderColor: "#EBEBEB", duration: 0.16 }, 4.25);
+
+    // 4.80s: Arrive ON GAME BRIEF (at 4.68s), click at 4.80s -> activates 01C Brief Card
+    tl.to("#s3-cursor", { x: pGame.x, y: pGame.y, duration: 0.36, ease: "power3.inOut" }, 4.32);
+    tl.fromTo("#s3-cursor", { scale: 1 }, { scale: 0.84, duration: 0.06, yoyo: true, repeat: 1, immediateRender: false }, 4.78);
+    tl.fromTo("#s3-ring", { x: pGame.rx, y: pGame.ry, scale: 0.2, opacity: 0.95 }, { scale: 1.8, opacity: 0, duration: 0.34, ease: "power3.out", immediateRender: false }, 4.8);
+    tl.fromTo("#s3-game-btn", { backgroundColor: "#0A0A0A", color: "#B5B5B5", borderColor: "#3C3C3C" }, { backgroundColor: "#EBEBEB", color: "#0A0A0A", borderColor: "#EBEBEB", duration: 0.16 }, 4.8);
+    tl.fromTo("#s3-brief-card", { opacity: 0.28, y: 18 }, { opacity: 1, y: 0, duration: 0.36, ease: "power4.out" }, 4.82);
+
+    // 5.65s, 6.10s, 6.55s: Arrive dead-center ON each Core Mechanic pill BEFORE toggling!
+    tl.to("#s3-cursor", { x: pPill1.x, y: pPill1.y, duration: 0.38, ease: "power3.inOut" }, 5.18);
+    tl.fromTo("#s3-cursor", { scale: 1 }, { scale: 0.85, duration: 0.05, yoyo: true, repeat: 1, immediateRender: false }, 5.63);
+    tl.fromTo("#s3-pill-1", { backgroundColor: "#0A0A0A", color: "#B5B5B5", borderColor: "#3C3C3C" }, { backgroundColor: "#EBEBEB", color: "#0A0A0A", borderColor: "#EBEBEB", duration: 0.14 }, 5.65);
+
+    tl.to("#s3-cursor", { x: pPill2.x, y: pPill2.y, duration: 0.28, ease: "power3.inOut" }, 5.75);
+    tl.fromTo("#s3-cursor", { scale: 1 }, { scale: 0.85, duration: 0.05, yoyo: true, repeat: 1, immediateRender: false }, 6.08);
+    tl.fromTo("#s3-pill-2", { backgroundColor: "#0A0A0A", color: "#B5B5B5", borderColor: "#3C3C3C" }, { backgroundColor: "#EBEBEB", color: "#0A0A0A", borderColor: "#EBEBEB", duration: 0.14 }, 6.1);
+
+    tl.to("#s3-cursor", { x: pPill3.x, y: pPill3.y, duration: 0.28, ease: "power3.inOut" }, 6.20);
+    tl.fromTo("#s3-cursor", { scale: 1 }, { scale: 0.85, duration: 0.05, yoyo: true, repeat: 1, immediateRender: false }, 6.53);
+    tl.fromTo("#s3-pill-3", { backgroundColor: "#0A0A0A", color: "#B5B5B5", borderColor: "#3C3C3C" }, { backgroundColor: "#EBEBEB", color: "#0A0A0A", borderColor: "#EBEBEB", duration: 0.14 }, 6.55);
+
+    // 7.65s: Arrive dead-center ON FORGE PROMPT -> (at 7.42s), hover 0.20s, click at 7.65s!
+    tl.to("#s3-cursor", { x: pForge.x, y: pForge.y, duration: 0.62, ease: "power3.inOut" }, 6.80);
+    tl.fromTo("#s3-cursor", { scale: 1 }, { scale: 0.84, duration: 0.07, yoyo: true, repeat: 1, immediateRender: false }, 7.62);
+    tl.fromTo("#s3-forge-btn", { scale: 1 }, { scale: 0.94, duration: 0.1, yoyo: true, repeat: 1, ease: "power2.inOut" }, 7.62);
+    tl.fromTo("#s3-ring", { x: pForge.rx, y: pForge.ry, scale: 0.2, opacity: 1 }, { scale: 2.2, opacity: 0, duration: 0.42, ease: "power3.out", immediateRender: false }, 7.65);
+
+    const qObj = { q: 60 };
+    tl.fromTo(qObj, { q: 60 }, {
+      q: 68, duration: 0.55, ease: "power3.out",
+      onUpdate: () => { qnumEl.textContent = `${Math.round(qObj.q)}%`; }
+    }, 7.72);
+    tl.fromTo("#s3-qfill", { scaleX: 0.60 }, { scaleX: 0.68, duration: 0.55, ease: "power3.out" }, 7.72);
+
+    tl.to({}, { duration: 8.5 }, 0);
+    window.__timelines["scene03"] = tl;
+  </script>
+</template>

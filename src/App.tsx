@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 
 import { api, pickContextFile } from "./api";
+import { AppTutorialModal } from "./components/AppTutorialModal";
 import {
   BugBriefBuilder,
   DEFAULT_BUG_BRIEF,
@@ -81,7 +82,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   github_token: null,
   selected_mic: null,
   hotkey: "CommandOrControl+Shift+Space",
-  mic_monitor_enabled: true,
+  mic_monitor_enabled: false,
   mic_monitor_volume: 0.85,
   noise_suppression_enabled: true,
   hud_mode_enabled: true,
@@ -179,6 +180,8 @@ export function App() {
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const [settingsLoaded, setSettingsLoaded] = useState(false);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
+  const [tutorialOpen, setTutorialOpen] = useState(false);
+  const [preForgeModalOpen, setPreForgeModalOpen] = useState(false);
 
   const [whisperStatus, setWhisperStatus] = useState<WhisperModelStatus | null>(
     null
@@ -367,6 +370,27 @@ export function App() {
   useEffect(() => {
     return () => stopPlayback();
   }, [stopPlayback]);
+
+  // Show first-run guided tour once after Terms acceptance
+  useEffect(() => {
+    if (!settingsLoaded || !settings.terms_accepted) return;
+    try {
+      if (localStorage.getItem("promptforge_tutorial_v1_done") !== "1") {
+        setTutorialOpen(true);
+      }
+    } catch {
+      // Ignore storage failures
+    }
+  }, [settingsLoaded, settings.terms_accepted]);
+
+  const handleCloseTutorial = useCallback(() => {
+    setTutorialOpen(false);
+    try {
+      localStorage.setItem("promptforge_tutorial_v1_done", "1");
+    } catch {
+      // Ignore storage failures
+    }
+  }, []);
 
   const handleTogglePreview = useCallback(async () => {
     setErrorMsg(null);
@@ -1192,12 +1216,25 @@ export function App() {
       }
     }
 
+    const remainingCount = suggestions.filter(
+      (s) => s.id !== suggestion.id
+    ).length;
     setSuggestions((prev) => prev.filter((s) => s.id !== suggestion.id));
     if (focusedRoadmapSuggestion?.id === suggestion.id) {
       setFocusedRoadmapSuggestion(null);
     }
 
-    if (result) {
+    if (preForgeModalOpen) {
+      if (remainingCount === 0) {
+        setPreForgeModalOpen(false);
+        void runSynthesize({
+          transcriptOverride: nextTranscript.trim() ? nextTranscript : undefined,
+          nextExtra,
+          nextExcluded,
+          nextAcceptedIds,
+        });
+      }
+    } else if (result) {
       void runSynthesize({
         transcriptOverride: nextTranscript.trim() ? nextTranscript : undefined,
         nextExtra,
@@ -1212,6 +1249,9 @@ export function App() {
       ? dismissedSuggestionIds
       : [...dismissedSuggestionIds, suggestion.id];
     setDismissedSuggestionIds(nextDismissedIds);
+    const remainingCount = suggestions.filter(
+      (s) => s.id !== suggestion.id
+    ).length;
     setSuggestions((prev) => prev.filter((s) => s.id !== suggestion.id));
     if (focusedRoadmapSuggestion?.id === suggestion.id) {
       setFocusedRoadmapSuggestion(null);
@@ -1221,9 +1261,47 @@ export function App() {
       result?.intent.detected_domain ?? "general",
       false
     );
-    if (result) {
+    if (preForgeModalOpen) {
+      if (remainingCount === 0) {
+        setPreForgeModalOpen(false);
+        void runSynthesize({ nextDismissedIds });
+      }
+    } else if (result) {
       void runSynthesize({ nextDismissedIds });
     }
+  };
+
+  const handleRequestForge = async () => {
+    const cleaned = transcript.trim();
+    if (!cleaned) {
+      void runSynthesize();
+      return;
+    }
+    if (suggestions.length > 0) {
+      setPreForgeModalOpen(true);
+      return;
+    }
+    if (
+      acceptedSuggestionIds.length === 0 &&
+      dismissedSuggestionIds.length === 0
+    ) {
+      try {
+        const fresh = await api.getPromptSuggestions(
+          cleaned,
+          activeProfileId,
+          acceptedSuggestionIds,
+          dismissedSuggestionIds
+        );
+        if (fresh.length > 0) {
+          setSuggestions(fresh);
+          setPreForgeModalOpen(true);
+          return;
+        }
+      } catch {
+        // Non-fatal — fall through to forge
+      }
+    }
+    void runSynthesize();
   };
 
   const handleSwitchDomain = (nextDomainId: string) => {
@@ -1357,6 +1435,7 @@ export function App() {
         skillsCount={skills.length}
         profilesCount={profiles.length}
         onToggleMiniHud={() => void api.toggleMiniHud()}
+        onOpenTutorial={() => setTutorialOpen(true)}
       />
 
       {/* Main Scrollable Canvas */}
@@ -1654,22 +1733,14 @@ export function App() {
                   </div>
                 )}
 
-                {liveLintReport &&
-                  (liveLintReport.issues.length > 0 || liveLintReport.input_tokens > 0) && (
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--line)] bg-[#0A0A0A]/40 px-5 py-1.5 font-mono text-[10px] text-[var(--ink-3)] uppercase">
-                      <span className="tabular-nums">
-                        LIVE EST: ~{liveLintReport.input_tokens} INPUT TOKENS (
-                        {targetAi.toUpperCase()})
-                      </span>
-                      {liveLintReport.issues.length > 0 ? (
-                        <span className="text-[#EBEBEB]">
-                          ! {liveLintReport.issues[0].title}
-                        </span>
-                      ) : (
-                        <span>LINT: CLEAN · DROP .SRT / .LOG / CODE FILES TO ATTACH</span>
-                      )}
-                    </div>
-                  )}
+                {liveLintReport && liveLintReport.issues.length > 0 && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--line)] bg-[#0A0A0A]/40 px-5 py-1.5 font-mono text-[10px] text-[#EBEBEB] uppercase">
+                    <span>! LINT: {liveLintReport.issues[0].title}</span>
+                    <span className="tabular-nums text-[var(--ink-3)]">
+                      ~{liveLintReport.input_tokens}T ({targetAi.toUpperCase()})
+                    </span>
+                  </div>
+                )}
 
                 {isRecording || isTranscribing ? (
                   <div className="min-h-[120px] w-full bg-[#0A0A0A]/60 p-5 text-[14px] leading-relaxed">
@@ -1692,7 +1763,7 @@ export function App() {
                     ) : (
                       <span className="italic text-[var(--ink-3)]">
                         {isRecording
-                          ? "Listening — speak now (pause ~1.8s to auto-forge)..."
+                          ? "Listening — speak now..."
                           : "Finalizing & repairing speech..."}
                       </span>
                     )}
@@ -1703,7 +1774,7 @@ export function App() {
                     rows={4}
                     value={transcript}
                     onChange={(e) => setTranscript(e.target.value)}
-                    placeholder="Speak into offline OpenAI Whisper above, or type/paste rough speech — PromptForge repairs repetitions, infers technical context, shows click-to-upgrade dotted words, and executes voice commands..."
+                    placeholder="Speak with Whisper or type your idea..."
                     className="w-full resize-y bg-[#0A0A0A]/45 p-5 text-[14px] leading-relaxed text-[#EBEBEB] placeholder-[var(--ink-3)] outline-none"
                   />
                 )}
@@ -1715,6 +1786,105 @@ export function App() {
                     onReplaceSpan={handleReplacePrecisionSpan}
                   />
                 )}
+
+                {/* Pre-Forge Quality Reminders Strip */}
+                {transcript.trim().length > 0 && (() => {
+                  const combined = `${transcript} ${liveInterimText}`.trim();
+                  const isNonCode =
+                    targetMode === "video_production" ||
+                    targetMode === "presentation" ||
+                    hasExplicitVideoCreationIntent(combined) ||
+                    hasExplicitPresentationIntent(combined);
+                  const hasBrief =
+                    videoBriefOpen ||
+                    gameBriefOpen ||
+                    webBriefOpen ||
+                    presBriefOpen ||
+                    bugBriefOpen ||
+                    targetMode === "video_production" ||
+                    targetMode === "web_design" ||
+                    targetMode === "presentation";
+
+                  const reminders: { label: string; onClick: () => void }[] = [];
+                  if (!isNonCode && !activeProfileId) {
+                    reminders.push({
+                      label: "+ SCAN ENGINE (CAPS AT 9/10)",
+                      onClick: () => setNav("scanner"),
+                    });
+                  }
+                  if (isNonCode && !hasBrief && attachments.length === 0) {
+                    reminders.push({
+                      label: "+ BRIEF OR FILE (CAPS AT 9/10)",
+                      onClick: () => {
+                        if (hasExplicitVideoCreationIntent(combined)) {
+                          setVideoBriefManualOpen(true);
+                          setVideoBriefOpen(true);
+                        } else {
+                          setPresBriefManualOpen(true);
+                          setPresBriefOpen(true);
+                        }
+                      },
+                    });
+                  } else if (!hasBrief) {
+                    reminders.push({
+                      label: "+ DOMAIN BRIEF",
+                      onClick: () => {
+                        if (hasExplicitWebDesignIntent(combined)) {
+                          setWebBriefManualOpen(true);
+                          setWebBriefOpen(true);
+                        } else if (hasExplicitBugIntent(combined)) {
+                          setBugBriefManualOpen(true);
+                          setBugBriefOpen(true);
+                        } else {
+                          setGameBriefManualOpen(true);
+                          setGameBriefOpen(true);
+                        }
+                      },
+                    });
+                  }
+                  if (complexityOverride === null) {
+                    reminders.push({
+                      label: "+ SET DEPTH",
+                      onClick: () => setComplexityOverride(4),
+                    });
+                  }
+                  if (suggestions.length > 0) {
+                    reminders.push({
+                      label: `+ ${suggestions.length} POPUP${suggestions.length === 1 ? "" : "S"}`,
+                      onClick: () => setPreForgeModalOpen(true),
+                    });
+                  }
+                  if (!enableWebResearch) {
+                    reminders.push({
+                      label: "+ WEB RESEARCH",
+                      onClick: () => setEnableWebResearch(true),
+                    });
+                  }
+                  if (reminders.length === 0) return null;
+
+                  return (
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--line)] bg-[#0A0A0A]/55 px-5 py-2 font-mono text-[9.5px] uppercase">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-[var(--ink-3)]">
+                          FOR 10/10 QUALITY:
+                        </span>
+                        {reminders.map((r) => (
+                          <button
+                            key={r.label}
+                            type="button"
+                            onClick={r.onClick}
+                            className="border border-dashed border-[var(--line-strong)] bg-[#161616] px-2 py-0.5 text-[#EBEBEB] transition-colors hover:bg-[#EBEBEB] hover:text-[#0A0A0A]"
+                          >
+                            {r.label}
+                          </button>
+                        ))}
+                      </div>
+                      <span className="text-[var(--ink-3)]">
+                        SKIPPABLE · LOWER SCORE
+                      </span>
+                    </div>
+                  );
+                })()}
 
                 {/* Minimal Controls Bar */}
                 <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--line)] px-5 py-3">
@@ -1958,7 +2128,7 @@ export function App() {
                   <button
                     type="button"
                     disabled={isSynthesizing || !transcript.trim()}
-                    onClick={() => void runSynthesize()}
+                    onClick={handleRequestForge}
                     className="inline-flex items-center gap-2 bg-[#EBEBEB] px-5 py-2 font-mono text-[11px] font-medium tracking-[0.12em] text-[#0A0A0A] uppercase transition-colors hover:bg-white disabled:opacity-35"
                   >
                     {isSynthesizing ? (
@@ -2066,13 +2236,19 @@ export function App() {
                   />
                 )}
 
-              {/* Interactive Suggestion Popups */}
+              {/* Interactive Suggestion Popups (Required Modal Before Forge) */}
               <SuggestionPopups
                 suggestions={suggestions}
                 onAccept={handleAcceptSuggestion}
                 onDismiss={handleDismissSuggestion}
                 focusedSuggestion={focusedRoadmapSuggestion}
                 onCloseFocused={() => setFocusedRoadmapSuggestion(null)}
+                forceModalOpen={preForgeModalOpen}
+                onCloseForceModal={() => setPreForgeModalOpen(false)}
+                onSkipAllAndForge={() => {
+                  setPreForgeModalOpen(false);
+                  void runSynthesize();
+                }}
                 visitedCount={
                   acceptedSuggestionIds.length + dismissedSuggestionIds.length
                 }
@@ -2116,6 +2292,7 @@ export function App() {
                   }
                   onSwitchDomain={handleSwitchDomain}
                   onOpenRoadmapQuestion={handleOpenRoadmapQuestion}
+                  onOpenEngineTab={() => setNav("scanner")}
                   openSuggestionsCount={suggestions.length}
                   onFeedback={(worked) => {
                     void api.recordPromptFeedback(
@@ -2168,12 +2345,8 @@ export function App() {
             <div className="space-y-4">
               <div className="border border-[var(--line)] bg-[#161616] p-5">
                 <h2 className="font-mono text-xs font-medium tracking-[0.16em] text-[#EBEBEB] uppercase">
-                  05 // FORGED PROMPT HISTORY ({history.length})
+                  05 // HISTORY ({history.length})
                 </h2>
-                <p className="mt-1.5 text-xs text-[var(--ink-3)]">
-                  Restore any past prompt back into Studio to copy, tweak
-                  keywords, or refine.
-                </p>
               </div>
 
               {history.length === 0 ? (
@@ -2285,6 +2458,12 @@ export function App() {
           onClose={() => setShowSettingsModal(false)}
         />
       )}
+
+      <AppTutorialModal
+        open={tutorialOpen}
+        onClose={handleCloseTutorial}
+        onJumpToNav={(nextNav) => setNav(nextNav)}
+      />
     </div>
   );
 }

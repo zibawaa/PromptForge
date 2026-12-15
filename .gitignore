@@ -22,3 +22,16 @@ Thumbs.db
 .vscode/*
 !.vscode/extensions.json
 .idea/
+
+# Video walkthrough scratch & build artifacts (published MP4 lives in docs/assets/)
+video-tour/.hyperframes/
+video-tour/.thumbnails/
+video-tour/.waveform-cache/
+video-tour/assets/audio/openverse/
+video-tour/assets/audio/soundtrack-mix.wav
+video-tour/assets/audio/soundtrack-bed.wav
+video-tour/assets/audio/sfx-*.wav
+video-tour/promptforge-walkthrough.mp4
+video-tour/node_modules/
+video-tour/preview/
+video-tour/frames/

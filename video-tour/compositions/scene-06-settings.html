@@ -1,0 +1,353 @@
+<template>
+  <style>
+    #root {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      font-family: "Inter", sans-serif;
+      color: #ebebeb;
+    }
+    .s6-bg {
+      position: absolute;
+      inset: 0;
+      background: #0a0a0a;
+    }
+    .s6-stage {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      padding: 36px 56px 38px;
+      gap: 20px;
+    }
+    .s6-topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid #2b2b2b;
+      padding-bottom: 18px;
+    }
+    .s6-brand {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+    .s6-brand img {
+      width: 40px;
+      height: 40px;
+      display: block;
+      border: 1px solid #3a3a3a;
+    }
+    .s6-title {
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 28px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+    }
+    .s6-zero-key {
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 23px;
+      letter-spacing: 0.08em;
+      border: 1px solid #ebebeb;
+      background: #161616;
+      padding: 9px 20px;
+    }
+    .s6-cols {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 1.06fr 0.94fr;
+      gap: 22px;
+    }
+    .s6-panel {
+      border: 1px solid #404040;
+      background: #161616;
+      padding: 26px 28px;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-start;
+      gap: 18px;
+    }
+    .s6-panel-head {
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 23px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      color: #ebebeb;
+      border-bottom: 1px solid #2c2c2c;
+      padding-bottom: 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .s6-panel-sub {
+      font-size: 22px;
+      color: #9c9c9c;
+      line-height: 1.35;
+    }
+    .s6-row-grid {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .s6-toggle {
+      border: 1px solid #363636;
+      background: #0d0d0d;
+      padding: 16px 22px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 24px;
+      color: #e4e4e4;
+    }
+    .s6-toggle-val {
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 22px;
+      font-weight: 700;
+      border: 1px solid #4e4e4e;
+      background: #161616;
+      color: #ebebeb;
+      padding: 5px 16px;
+      min-width: 118px;
+      text-align: center;
+    }
+    .s6-toggle-on {
+      background: #ebebeb;
+      color: #0a0a0a;
+      border-color: #ebebeb;
+    }
+    .s6-right-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+    .s6-mini-panel {
+      flex: 1;
+      border: 1px solid #404040;
+      background: #161616;
+      padding: 26px 28px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 14px;
+    }
+    .s6-rule-line {
+      border: 1px solid #353535;
+      background: #0d0d0d;
+      padding: 16px 20px;
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 22px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .s6-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-top: 1px solid #2b2b2b;
+      padding-top: 18px;
+    }
+    .s6-os-strip {
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 23px;
+      letter-spacing: 0.06em;
+      color: #b5b5b5;
+    }
+    .s6-save-group {
+      display: flex;
+      align-items: center;
+      gap: 20px;
+    }
+    .s6-saved-note {
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 23px;
+      font-weight: 700;
+      color: #ebebeb;
+      opacity: 0;
+    }
+    .s6-save-btn {
+      background: #ebebeb;
+      color: #0a0a0a;
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 24px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      padding: 14px 32px;
+    }
+    .s6-cursor {
+      position: absolute;
+      left: 0;
+      top: 0;
+      width: 42px;
+      height: 42px;
+      z-index: 35;
+      pointer-events: none;
+    }
+    .s6-ring {
+      position: absolute;
+      left: 0;
+      top: 0;
+      width: 56px;
+      height: 56px;
+      border: 2px solid #ebebeb;
+      border-radius: 50%;
+      z-index: 30;
+      pointer-events: none;
+      opacity: 0;
+    }
+  </style>
+
+  <div id="root" data-composition-id="scene06" data-width="1920" data-height="1080">
+    <div class="s6-bg" data-layout-ignore></div>
+
+    <div class="s6-stage">
+      <div class="s6-topbar">
+        <div class="s6-brand">
+          <img src="assets/icons/settings.png" alt="Settings" />
+          <span class="s6-title">06 // IN-APP ENGINE &amp; WHISPER SETTINGS</span>
+        </div>
+        <span class="s6-zero-key" data-layout-ignore>100% LOCAL · ZERO API KEYS</span>
+      </div>
+
+      <div class="s6-cols">
+        <div class="s6-panel">
+          <div class="s6-panel-head">
+            <span>1. WHISPER &amp; MICROPHONE DSP</span>
+            <span style="color: #9c9c9c;">large-v3-turbo</span>
+          </div>
+          <div class="s6-panel-sub">Built-in Rust Whisper (candle) · Apple Metal, RTX CUDA &amp; CPU fallback.</div>
+          <div class="s6-row-grid">
+            <div class="s6-toggle" id="s6-t-gpu">
+              <span>Hardware Accel (Metal / CUDA)</span>
+              <span class="s6-toggle-val" id="s6-v-gpu">AUTO</span>
+            </div>
+            <div class="s6-toggle">
+              <span>DSP Noise Gate (RNNoise + 80 Hz)</span>
+              <span class="s6-toggle-val s6-toggle-on">ON</span>
+            </div>
+            <div class="s6-toggle">
+              <span>Hear Myself Sidetone Monitor</span>
+              <span class="s6-toggle-val">OFF</span>
+            </div>
+            <div class="s6-toggle">
+              <span>Hands-Free VAD Auto-Stop</span>
+              <span class="s6-toggle-val s6-toggle-on">1.8s</span>
+            </div>
+            <div class="s6-toggle">
+              <span>Auto-Scrub Keys, JWTs &amp; Emails</span>
+              <span class="s6-toggle-val s6-toggle-on">ON</span>
+            </div>
+            <div class="s6-toggle">
+              <span>Minimize to System Tray / Menu Bar</span>
+              <span class="s6-toggle-val s6-toggle-on">ON</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="s6-right-stack">
+          <div class="s6-mini-panel" id="s6-mem-card">
+            <div class="s6-panel-head">
+              <span>4. LOCAL ADAPTIVE MEMORY</span>
+              <span style="color: #9c9c9c;">OPT-IN CONFIRM</span>
+            </div>
+            <div class="s6-panel-sub">
+              Private by default — only prompts you explicitly confirm worked train the database.
+            </div>
+            <div class="s6-rule-line" id="s6-mem-rule">
+              <span style="color: #9c9c9c;">TEACH RULE:</span>
+              <span>"lumengi" -&gt; Lumen GI</span>
+            </div>
+          </div>
+
+          <div class="s6-mini-panel" id="s6-macro-card">
+            <div class="s6-panel-head">
+              <span>5. VOICE MACROS &amp; TRIGGERS</span>
+              <span style="color: #9c9c9c;">AUTO-SWITCH</span>
+            </div>
+            <div class="s6-rule-line" id="s6-macro-line">
+              <span>"for my UE5 game"</span>
+              <span class="s6-toggle-val s6-toggle-on">CLAUDE + GAME</span>
+            </div>
+            <div class="s6-rule-line">
+              <span>"make a slide deck"</span>
+              <span class="s6-toggle-val">DECK + HUMAN</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="s6-footer" data-layout-ignore>
+        <span class="s6-os-strip">6. SIGNED AUTO-UPDATER · v0.3.0 · WINDOWS · MACOS · LINUX</span>
+        <div class="s6-save-group">
+          <span class="s6-saved-note" id="s6-saved-note">✓ SAVED LOCALLY</span>
+          <span class="s6-save-btn" id="s6-save-btn">SAVE SETTINGS</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="s6-ring" id="s6-ring" data-layout-ignore></div>
+    <svg class="s6-cursor" id="s6-cursor" viewBox="0 0 36 36" fill="none" data-layout-ignore>
+      <path d="M5 3L5 30L12.5 22.5L18 33L22.5 31L17 20.5L28 20.5L5 3Z" fill="#EBEBEB" stroke="#0A0A0A" stroke-width="2.5" stroke-linejoin="miter" />
+    </svg>
+  </div>
+
+  <script>
+    const s6Root = document.querySelector('[data-composition-id="scene06"]');
+    function s6Hit(sel, fx = 0.5, fy = 0.5) {
+      const rr = s6Root.getBoundingClientRect();
+      const el = s6Root.querySelector(sel);
+      const br = el.getBoundingClientRect();
+      const px = (br.left - rr.left) + br.width * fx;
+      const py = (br.top - rr.top) + br.height * fy;
+      return { x: Math.round(px - 6), y: Math.round(py - 4), rx: Math.round(px - 28), ry: Math.round(py - 28) };
+    }
+    const pGpu = s6Hit("#s6-v-gpu");
+    const pMem = s6Hit("#s6-mem-rule");
+    const pMacro = s6Hit("#s6-macro-line");
+    const pSave = s6Hit("#s6-save-btn");
+
+    gsap.set("#s6-saved-note", { opacity: 0, x: 14 });
+    gsap.set("#s6-ring", { opacity: 0, scale: 0.2 });
+    gsap.set("#s6-cursor", { x: pGpu.x - 180, y: pGpu.y - 60, opacity: 1 });
+
+    const tl = gsap.timeline({ paused: true });
+
+    const gpuValEl = document.getElementById("s6-v-gpu");
+    const gpuState = { v: 0 };
+
+    // 1.2s (Global 40.7s): Arrive dead-center ON #s6-v-gpu (at 1.02s), click at 1.20s -> GPU ON ✓
+    tl.to("#s6-cursor", { x: pGpu.x, y: pGpu.y, duration: 0.68, ease: "power3.inOut" }, 0.34);
+    tl.fromTo("#s6-cursor", { scale: 1 }, { scale: 0.84, duration: 0.07, yoyo: true, repeat: 1, immediateRender: false }, 1.18);
+    tl.fromTo("#s6-ring", { x: pGpu.rx, y: pGpu.ry, scale: 0.2, opacity: 1 }, { scale: 1.9, opacity: 0, duration: 0.36, ease: "power3.out", immediateRender: false }, 1.2);
+    tl.fromTo(gpuState, { v: 0 }, {
+      v: 1, duration: 0.05,
+      onUpdate: () => { gpuValEl.textContent = gpuState.v > 0.5 ? "GPU ON ✓" : "AUTO"; }
+    }, 1.2);
+    tl.fromTo("#s6-v-gpu", { backgroundColor: "#161616", color: "#EBEBEB", borderColor: "#4E4E4E" }, { backgroundColor: "#EBEBEB", color: "#0A0A0A", borderColor: "#EBEBEB", duration: 0.16 }, 1.2);
+    tl.fromTo("#s6-t-gpu", { borderColor: "#363636" }, { borderColor: "#EBEBEB", duration: 0.2 }, 1.2);
+
+    // 2.7s (Global 42.2s): Arrive dead-center ON Adaptive Memory rule, click at 2.70s
+    tl.to("#s6-cursor", { x: pMem.x, y: pMem.y, duration: 0.82, ease: "power3.inOut" }, 1.72);
+    tl.fromTo("#s6-cursor", { scale: 1 }, { scale: 0.84, duration: 0.07, yoyo: true, repeat: 1, immediateRender: false }, 2.68);
+    tl.fromTo("#s6-mem-card", { borderColor: "#404040" }, { borderColor: "#EBEBEB", duration: 0.24 }, 2.7);
+    tl.fromTo("#s6-ring", { x: pMem.rx, y: pMem.ry, scale: 0.2, opacity: 0.85 }, { scale: 1.7, opacity: 0, duration: 0.34, ease: "power3.out", immediateRender: false }, 2.7);
+
+    // 4.1s (Global 43.6s): Arrive dead-center ON Voice Macro row, click at 4.10s
+    tl.to("#s6-cursor", { x: pMacro.x, y: pMacro.y, duration: 0.72, ease: "power3.inOut" }, 3.22);
+    tl.fromTo("#s6-cursor", { scale: 1 }, { scale: 0.84, duration: 0.07, yoyo: true, repeat: 1, immediateRender: false }, 4.08);
+    tl.fromTo("#s6-macro-card", { borderColor: "#404040" }, { borderColor: "#EBEBEB", duration: 0.24 }, 4.1);
+    tl.fromTo("#s6-ring", { x: pMacro.rx, y: pMacro.ry, scale: 0.2, opacity: 0.85 }, { scale: 1.7, opacity: 0, duration: 0.34, ease: "power3.out", immediateRender: false }, 4.1);
+
+    // 5.5s (Global 45.0s): Arrive dead-center ON SAVE SETTINGS (at 5.32s), click at 5.50s!
+    tl.to("#s6-cursor", { x: pSave.x, y: pSave.y, duration: 0.78, ease: "power3.inOut" }, 4.54);
+    tl.fromTo("#s6-cursor", { scale: 1 }, { scale: 0.84, duration: 0.07, yoyo: true, repeat: 1, immediateRender: false }, 5.48);
+    tl.fromTo("#s6-save-btn", { scale: 1 }, { scale: 0.94, duration: 0.08, yoyo: true, repeat: 1 }, 5.48);
+    tl.fromTo("#s6-ring", { x: pSave.rx, y: pSave.ry, scale: 0.2, opacity: 1 }, { scale: 2.0, opacity: 0, duration: 0.38, ease: "power3.out", immediateRender: false }, 5.5);
+    tl.fromTo("#s6-saved-note", { opacity: 0, x: 14 }, { opacity: 1, x: 0, duration: 0.26, ease: "power4.out" }, 5.58);
+
+    tl.to({}, { duration: 7.0 }, 0);
+    window.__timelines["scene06"] = tl;
+  </script>
+</template>

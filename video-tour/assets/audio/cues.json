@@ -1,0 +1,164 @@
+{
+  "cues": [
+    {
+      "t": 1.9,
+      "label": "s1:repair_badge"
+    },
+    {
+      "t": 3.5,
+      "label": "s1:click_snappy"
+    },
+    {
+      "t": 4.7,
+      "label": "s1:confirm_upgrade"
+    },
+    {
+      "t": 4.76,
+      "label": "s1:spec_up_note"
+    },
+    {
+      "t": 9.1,
+      "label": "s2:file_drop"
+    },
+    {
+      "t": 9.12,
+      "label": "s2:file_attach_click"
+    },
+    {
+      "t": 9.75,
+      "label": "s2:scrub_banner"
+    },
+    {
+      "t": 12.6,
+      "label": "s2:resolve_click"
+    },
+    {
+      "t": 15.2,
+      "label": "s3:depth_05"
+    },
+    {
+      "t": 16.25,
+      "label": "s3:ai_open"
+    },
+    {
+      "t": 17.34,
+      "label": "s3:ai_lock_claude"
+    },
+    {
+      "t": 18.15,
+      "label": "s3:engine_ue5"
+    },
+    {
+      "t": 18.75,
+      "label": "s3:web_research"
+    },
+    {
+      "t": 19.3,
+      "label": "s3:open_game_brief"
+    },
+    {
+      "t": 20.15,
+      "label": "s3:pill_1"
+    },
+    {
+      "t": 20.6,
+      "label": "s3:pill_2"
+    },
+    {
+      "t": 21.05,
+      "label": "s3:pill_3"
+    },
+    {
+      "t": 22.15,
+      "label": "s3:press_forge"
+    },
+    {
+      "t": 24.15,
+      "label": "s4:modal_1_open"
+    },
+    {
+      "t": 25.95,
+      "label": "s4:modal_1_confirm"
+    },
+    {
+      "t": 26.02,
+      "label": "s4:pillar_5_note"
+    },
+    {
+      "t": 26.35,
+      "label": "s4:modal_2_open"
+    },
+    {
+      "t": 28.15,
+      "label": "s4:modal_2_confirm"
+    },
+    {
+      "t": 28.45,
+      "label": "s4:hero_100_lock"
+    },
+    {
+      "t": 28.48,
+      "label": "s4:hero_100_marimba"
+    },
+    {
+      "t": 33.4,
+      "label": "s5:confirm_good_db"
+    },
+    {
+      "t": 35.4,
+      "label": "s5:click_fix_output"
+    },
+    {
+      "t": 37.6,
+      "label": "s5:click_forge_delta"
+    },
+    {
+      "t": 40.7,
+      "label": "s6:toggle_gpu"
+    },
+    {
+      "t": 42.2,
+      "label": "s6:select_memory"
+    },
+    {
+      "t": 43.6,
+      "label": "s6:select_macro"
+    },
+    {
+      "t": 45.0,
+      "label": "s6:save_settings"
+    },
+    {
+      "t": 45.06,
+      "label": "s6:saved_confirm"
+    },
+    {
+      "t": 46.56,
+      "label": "s7:key_ctrl"
+    },
+    {
+      "t": 46.63,
+      "label": "s7:key_shift"
+    },
+    {
+      "t": 46.7,
+      "label": "s7:key_space"
+    },
+    {
+      "t": 48.85,
+      "label": "s7:hud_condense"
+    },
+    {
+      "t": 49.12,
+      "label": "s7:logo_lock_click"
+    },
+    {
+      "t": 49.15,
+      "label": "s7:logo_resolve_chime"
+    },
+    {
+      "t": 49.17,
+      "label": "s7:logo_resolve_marimba"
+    }
+  ]
+}

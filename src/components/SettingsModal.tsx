@@ -269,8 +269,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             06 // IN-APP ENGINE &amp; WHISPER CONFIGURATION
           </h2>
           <p className="mt-1 text-xs text-[var(--ink-3)]">
-            100% local wording &amp; OpenAI Whisper voice recognition — zero API
-            keys required.
+            Local OpenAI Whisper &amp; wording engine · zero API keys.
           </p>
         </div>
         {onClose && !isPage && (
@@ -413,59 +412,32 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 setForm({ ...form, mic_monitor_enabled: e.target.checked })
               }
             />
-            <span className="text-[var(--ink-2)]">Hear myself sidetone</span>
+            <span className="text-[var(--ink-2)]">Hear myself sidetone (OFF default)</span>
           </label>
 
-          <label className="flex cursor-pointer items-center gap-2 border border-[var(--line)] bg-[#161616] px-3 py-2 text-xs">
-            <input
-              type="checkbox"
-              checked={form.auto_scrub_secrets}
-              onChange={(e) =>
-                setForm({ ...form, auto_scrub_secrets: e.target.checked })
-              }
-            />
-            <span className="text-[var(--ink-2)]">
-              Auto-scrub API keys, JWTs, passwords &amp; emails locally
-            </span>
-          </label>
-
-          <label className="flex cursor-pointer items-center gap-2 border border-[var(--line)] bg-[#161616] px-3 py-2 text-xs">
-            <input
-              type="checkbox"
-              checked={form.minimize_to_tray_on_close}
-              onChange={(e) =>
-                setForm({
-                  ...form,
-                  minimize_to_tray_on_close: e.target.checked,
-                })
-              }
-            />
-            <span className="text-[var(--ink-2)]">
-              Minimize to System Tray / Menu Bar when closing window
-            </span>
-          </label>
-
-          <label className="flex items-center gap-3 border border-[var(--line)] bg-[#161616] px-3 py-2 text-xs">
-            <span className="font-mono text-[10px] text-[var(--ink-3)] uppercase">
-              VOL
-            </span>
-            <input
-              type="range"
-              min={0}
-              max={100}
-              value={Math.round(form.mic_monitor_volume * 100)}
-              onChange={(e) =>
-                setForm({
-                  ...form,
-                  mic_monitor_volume: Number(e.target.value) / 100,
-                })
-              }
-              className="flex-1"
-            />
-            <span className="w-8 text-right font-mono text-[11px] tabular-nums text-[#EBEBEB]">
-              {Math.round(form.mic_monitor_volume * 100)}%
-            </span>
-          </label>
+          {form.mic_monitor_enabled && (
+            <label className="flex items-center gap-3 border border-[var(--line)] bg-[#161616] px-3 py-2 text-xs">
+              <span className="font-mono text-[10px] text-[var(--ink-3)] uppercase">
+                VOL
+              </span>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                value={Math.round(form.mic_monitor_volume * 100)}
+                onChange={(e) =>
+                  setForm({
+                    ...form,
+                    mic_monitor_volume: Number(e.target.value) / 100,
+                  })
+                }
+                className="flex-1"
+              />
+              <span className="w-8 text-right font-mono text-[11px] tabular-nums text-[#EBEBEB]">
+                {Math.round(form.mic_monitor_volume * 100)}%
+              </span>
+            </label>
+          )}
         </div>
 
         {/* GPU Acceleration, Hands-Free VAD, Mini-HUD & Micro-Sounds */}
@@ -612,43 +584,28 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           2. WORDING &amp; ZERO-KEY WEB RESEARCH
         </h3>
         <div className="grid gap-3 sm:grid-cols-2">
-          <label className="flex cursor-pointer items-start gap-2.5 border border-[var(--line)] bg-[#161616] p-3 text-xs">
+          <label className="flex cursor-pointer items-center gap-2.5 border border-[var(--line)] bg-[#161616] px-3 py-2.5 text-xs">
             <input
               type="checkbox"
               checked={form.strict_unslop}
               onChange={(e) =>
                 setForm({ ...form, strict_unslop: e.target.checked })
               }
-              className="mt-0.5"
             />
-            <div>
-              <div className="font-medium text-[#EBEBEB]">
-                Strict `unslop` Filter
-              </div>
-              <p className="mt-0.5 text-[11px] text-[var(--ink-3)]">
-                Replaces vague buzzwords with measurable engineering phrasing.
-              </p>
-            </div>
+            <span className="text-[#EBEBEB]">Strict unslop filter</span>
           </label>
 
-          <label className="flex cursor-pointer items-start gap-2.5 border border-[var(--line)] bg-[#161616] p-3 text-xs">
+          <label className="flex cursor-pointer items-center gap-2.5 border border-[var(--line)] bg-[#161616] px-3 py-2.5 text-xs">
             <input
               type="checkbox"
               checked={form.enable_web_research}
               onChange={(e) =>
                 setForm({ ...form, enable_web_research: e.target.checked })
               }
-              className="mt-0.5"
             />
-            <div>
-              <div className="font-medium text-[#EBEBEB]">
-                DuckDuckGo Research (Zero-Key)
-              </div>
-              <p className="mt-0.5 text-[11px] text-[var(--ink-3)]">
-                Mines practitioner terms and techniques directly from live web
-                results.
-              </p>
-            </div>
+            <span className="text-[#EBEBEB]">
+              DuckDuckGo web research (zero-key)
+            </span>
           </label>
         </div>
       </div>
@@ -721,8 +678,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               4. LOCAL ADAPTIVE MEMORY &amp; PRIVATE LEARNING SYNC
             </h3>
             <p className="mt-1 text-[11px] text-[var(--ink-3)]">
-              Your prompts are private and never shared publicly with other users.
-              PromptForge syncs only aggregated anonymized repair rules and bandit priors.
+              Prompts stay private and are added to the learning DB only after you
+              explicitly confirm they worked.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -946,8 +903,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             5. VOICE MACROS &amp; PROJECT TRIGGERS ({voiceMacros.length})
           </h3>
           <p className="mt-1 text-[11px] text-[var(--ink-3)]">
-            Say a trigger phrase (e.g. &ldquo;for my roblox game&rdquo;) to auto-switch
-            Engine Profile, Target AI, Brief, and domain keywords.
+            Trigger phrases auto-switch Engine Profile, Target AI, and Brief.
           </p>
         </div>
 
@@ -1065,8 +1021,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               6. SOFTWARE UPDATES (SIGNED IN-APP AUTO-UPDATER)
             </h3>
             <p className="mt-1 text-[11px] text-[var(--ink-3)]">
-              Checks cryptographically signed GitHub Releases (`latest.json`) across
-              Windows, macOS, and Linux.
+              Signed GitHub Releases auto-updater (Windows, macOS, Linux).
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">

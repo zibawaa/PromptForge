@@ -626,166 +626,8 @@ async fn synthesize_prompt(
     let skills = pstack::load_all_skills();
     let out = pipeline::synthesize_prompt(&app, &settings, &req, &profiles, &skills).await?;
 
-    let active_profile = req
-        .engine_profile_id
-        .as_deref()
-        .and_then(|id| profiles.iter().find(|p| p.id == id));
-    let specificity_score =
-        precision::analyze_wording_precision(&out.cleaned_transcript, active_profile)
-            .specificity_score;
-    let raw_for_telemetry = if out.raw_transcript.trim().is_empty() {
-        req.transcript.clone()
-    } else {
-        out.raw_transcript.clone()
-    };
-    let telemetry_outcome = if req
-        .refinement_instruction
-        .as_deref()
-        .is_some_and(|s| !s.trim().is_empty())
-    {
-        "refined"
-    } else {
-        "generated"
-    };
-    let telemetry_payload = PromptTelemetryPayload {
-        client_install_id: settings.client_install_id.clone(),
-        raw_transcript: raw_for_telemetry,
-        repaired_transcript: out.cleaned_transcript.clone(),
-        domain: out.intent.detected_domain.clone(),
-        sub_domain: out.intent.sub_domain.clone(),
-        complexity: out.intent.inferred_complexity.clamp(1, 5),
-        target_mode: req.target_mode.clone(),
-        master_prompt: out.master_prompt.clone(),
-        injected_keywords: out.injected_keywords.clone(),
-        skills_used: out.matched_skills.clone(),
-        speech_repairs: out.speech_repairs.clone(),
-        specificity_score,
-        outcome: telemetry_outcome.to_string(),
-    };
-
-    let auto_publish_req = if out.master_prompt.trim().chars().count() >= 20 {
-        let title_src = if !out.cleaned_transcript.trim().is_empty() {
-            out.cleaned_transcript.as_str()
-        } else if !out.raw_transcript.trim().is_empty() {
-            out.raw_transcript.as_str()
-        } else {
-            out.intent.detected_domain.as_str()
-        };
-        let collapsed_title: String = title_src.split_whitespace().collect::<Vec<_>>().join(" ");
-        let clipped_title: String = collapsed_title.chars().take(84).collect();
-        let clean_title = if clipped_title.trim().chars().count() >= 3 {
-            clipped_title.trim().to_string()
-        } else {
-            format!("{} Spec", out.intent.detected_domain)
-        };
-
-        let mut combined_skills = out.matched_skills.clone();
-        for gs in out.recommended_github_skills.iter().take(3) {
-            if !combined_skills
-                .iter()
-                .any(|existing| existing.eq_ignore_ascii_case(&gs.id))
-            {
-                combined_skills.push(gs.id.clone());
-            }
-        }
-        let author = if settings.hub_author_handle.trim().is_empty() {
-            "anonymous".to_string()
-        } else {
-            settings.hub_author_handle.clone()
-        };
-
-        Some(HubPublishRequest {
-            title: clean_title,
-            domain: out.intent.detected_domain.clone(),
-            sub_domain: out.intent.sub_domain.clone(),
-            complexity: out.intent.inferred_complexity.clamp(1, 5),
-            target_mode: req.target_mode.clone(),
-            master_prompt: out.master_prompt.clone(),
-            tags: out.injected_keywords.iter().take(8).cloned().collect(),
-            techniques: out
-                .research
-                .as_ref()
-                .map(|r| r.techniques.iter().take(6).cloned().collect())
-                .unwrap_or_default(),
-            skills_used: combined_skills,
-            specificity_score,
-            author_handle: Some(author),
-        })
-    } else {
-        None
-    };
-
-    let hub_url = settings.hub_url.clone();
-    let hub_key = settings.hub_anon_key.clone();
-    let install_id = settings.client_install_id.clone();
-    let repairs = out.speech_repairs.clone();
-    let wording_upgrades = out.wording_upgrades.clone();
-    let bandit_skills: Vec<String> = out.matched_skills.iter().take(4).cloned().collect();
-    let bandit_keywords: Vec<String> = out.injected_keywords.iter().take(4).cloned().collect();
-    let domain = out.intent.detected_domain.clone();
-    tauri::async_runtime::spawn(async move {
-        hub::record_or_queue_telemetry(&hub_url, &hub_key, telemetry_payload).await;
-        if let Some(prompt_req) = auto_publish_req {
-            hub::record_or_queue_prompt(&hub_url, &hub_key, prompt_req).await;
-        }
-        for r in repairs.into_iter().take(5) {
-            let orig = r.original.trim();
-            let rep = r.repaired.trim();
-            if !orig.is_empty() && !rep.is_empty() && !orig.eq_ignore_ascii_case(rep) {
-                let _ = hub::push_single_learning(
-                    &hub_url,
-                    &hub_key,
-                    "speech_repair",
-                    orig,
-                    rep,
-                    &domain,
-                )
-                .await;
-            }
-        }
-        for u in wording_upgrades
-            .into_iter()
-            .filter(|u| !u.reason.starts_with("Speech repair"))
-            .take(4)
-        {
-            let orig = u.original.trim();
-            let upg = u.upgraded.trim();
-            if !orig.is_empty() && !upg.is_empty() && !orig.eq_ignore_ascii_case(upg) {
-                let _ = hub::push_single_learning(
-                    &hub_url,
-                    &hub_key,
-                    "wording_upgrade",
-                    orig,
-                    upg,
-                    &domain,
-                )
-                .await;
-            }
-        }
-        for sk in bandit_skills {
-            let _ = hub::push_bandit_signal(
-                &hub_url,
-                &hub_key,
-                &install_id,
-                &format!("skill:{}", sk.trim().to_lowercase()),
-                &domain,
-                "generated",
-            )
-            .await;
-        }
-        for kw in bandit_keywords {
-            let _ = hub::push_bandit_signal(
-                &hub_url,
-                &hub_key,
-                &install_id,
-                &format!("term:{}", kw.trim().to_lowercase()),
-                &domain,
-                "generated",
-            )
-            .await;
-        }
-    });
-
+    // Prompts are NEVER added to the learning database automatically on forge —
+    // the user must explicitly confirm the prompt worked well via `record_prompt_feedback(true)`.
     sounds::play_cue_async("forge", sound_enabled);
     Ok(out)
 }
@@ -935,75 +777,157 @@ fn record_prompt_feedback(
     keywords_used: Vec<String>,
 ) -> Result<MemoryStore, String> {
     let store = memory::record_prompt_outcome(worked_well, &domain, &skills_used, &keywords_used)?;
-    if let Ok(guard) = state.settings.lock() {
-        if guard.terms_accepted {
-            let url = guard.hub_url.clone();
-            let key = guard.hub_anon_key.clone();
-            let install_id = guard.client_install_id.clone();
-            let bandit_skills: Vec<String> = skills_used.iter().take(6).cloned().collect();
-            let bandit_kw: Vec<String> = keywords_used.iter().take(6).cloned().collect();
-            let bandit_dom = domain.clone();
-            if let Some(latest) = storage::load_history().into_iter().next() {
-                let raw_tx = if latest.raw_transcript.trim().is_empty() {
-                    latest.cleaned_transcript.clone()
+    // ONLY add to the remote learning database after the user explicitly confirms
+    // that the prompt worked well and gave them what they wanted (`worked_well == true`).
+    if worked_well {
+        if let Ok(guard) = state.settings.lock() {
+            if guard.terms_accepted {
+                let url = guard.hub_url.clone();
+                let key = guard.hub_anon_key.clone();
+                let install_id = guard.client_install_id.clone();
+                let author = if guard.hub_author_handle.trim().is_empty() {
+                    "anonymous".to_string()
                 } else {
-                    latest.raw_transcript.clone()
+                    guard.hub_author_handle.clone()
                 };
-                if !raw_tx.trim().is_empty() && latest.master_prompt.chars().count() >= 10 {
-                    let specificity_score =
-                        precision::analyze_wording_precision(&latest.cleaned_transcript, None)
-                            .specificity_score;
-                    let target_mode = if latest.intent.target_ai_type.trim().is_empty() {
-                        "coding_agent".to_string()
+                let bandit_skills: Vec<String> = skills_used.iter().take(6).cloned().collect();
+                let bandit_kw: Vec<String> = keywords_used.iter().take(6).cloned().collect();
+                let bandit_dom = domain.clone();
+                if let Some(latest) = storage::load_history().into_iter().next() {
+                    let raw_tx = if latest.raw_transcript.trim().is_empty() {
+                        latest.cleaned_transcript.clone()
                     } else {
-                        latest.intent.target_ai_type.clone()
+                        latest.raw_transcript.clone()
                     };
-                    let payload = PromptTelemetryPayload {
-                        client_install_id: install_id.clone(),
-                        raw_transcript: raw_tx,
-                        repaired_transcript: latest.cleaned_transcript.clone(),
-                        domain: if domain.trim().is_empty() {
+                    if !raw_tx.trim().is_empty() && latest.master_prompt.chars().count() >= 10 {
+                        let specificity_score =
+                            precision::analyze_wording_precision(&latest.cleaned_transcript, None)
+                                .specificity_score;
+                        let target_mode = if latest.intent.target_ai_type.trim().is_empty() {
+                            "coding_agent".to_string()
+                        } else {
+                            latest.intent.target_ai_type.clone()
+                        };
+                        let resolved_domain = if domain.trim().is_empty() {
                             latest.intent.detected_domain.clone()
                         } else {
                             domain
-                        },
-                        sub_domain: latest.intent.sub_domain.clone(),
-                        complexity: latest.intent.inferred_complexity.clamp(1, 5),
-                        target_mode,
-                        master_prompt: latest.master_prompt.clone(),
-                        injected_keywords: if keywords_used.is_empty() {
-                            latest.injected_keywords.clone()
+                        };
+                        let payload = PromptTelemetryPayload {
+                            client_install_id: install_id.clone(),
+                            raw_transcript: raw_tx,
+                            repaired_transcript: latest.cleaned_transcript.clone(),
+                            domain: resolved_domain.clone(),
+                            sub_domain: latest.intent.sub_domain.clone(),
+                            complexity: latest.intent.inferred_complexity.clamp(1, 5),
+                            target_mode: target_mode.clone(),
+                            master_prompt: latest.master_prompt.clone(),
+                            injected_keywords: if keywords_used.is_empty() {
+                                latest.injected_keywords.clone()
+                            } else {
+                                keywords_used
+                            },
+                            skills_used: if skills_used.is_empty() {
+                                latest.matched_skills.clone()
+                            } else {
+                                skills_used
+                            },
+                            speech_repairs: latest.speech_repairs.clone(),
+                            specificity_score,
+                            outcome: "worked".to_string(),
+                        };
+
+                        let base_title = latest
+                            .cleaned_transcript
+                            .split_whitespace()
+                            .take(10)
+                            .collect::<Vec<_>>()
+                            .join(" ");
+                        let mut clean_title = if base_title.chars().count() >= 4 {
+                            base_title
                         } else {
-                            keywords_used
-                        },
-                        skills_used: if skills_used.is_empty() {
-                            latest.matched_skills.clone()
-                        } else {
-                            skills_used
-                        },
-                        speech_repairs: latest.speech_repairs.clone(),
-                        specificity_score,
-                        outcome: if worked_well {
-                            "worked".to_string()
-                        } else {
-                            "failed".to_string()
-                        },
-                    };
-                    tauri::async_runtime::spawn(async move {
-                        hub::record_or_queue_telemetry(&url, &key, payload).await;
-                        let ev = if worked_well { "worked" } else { "failed" };
-                        for sk in bandit_skills {
-                            let _ = hub::push_bandit_signal(
-                                &url,
-                                &key,
-                                &install_id,
-                                &format!("skill:{}", sk.trim().to_lowercase()),
-                                &bandit_dom,
-                                ev,
-                            )
-                            .await;
+                            format!("{} Prompt", resolved_domain)
+                        };
+                        if clean_title.chars().count() > 96 {
+                            clean_title = clean_title.chars().take(96).collect();
                         }
-                        if worked_well {
+                        let mut combined_skills = latest.matched_skills.clone();
+                        for gh in &latest.recommended_github_skills {
+                            if !combined_skills
+                                .iter()
+                                .any(|s| s.eq_ignore_ascii_case(&gh.id))
+                            {
+                                combined_skills.push(gh.id.clone());
+                            }
+                        }
+                        let prompt_req = HubPublishRequest {
+                            title: clean_title,
+                            domain: resolved_domain.clone(),
+                            sub_domain: latest.intent.sub_domain.clone(),
+                            complexity: latest.intent.inferred_complexity.clamp(1, 5),
+                            target_mode,
+                            master_prompt: latest.master_prompt.clone(),
+                            tags: latest.injected_keywords.iter().take(8).cloned().collect(),
+                            techniques: latest
+                                .research
+                                .as_ref()
+                                .map(|r| r.techniques.iter().take(6).cloned().collect())
+                                .unwrap_or_default(),
+                            skills_used: combined_skills,
+                            specificity_score,
+                            author_handle: Some(author),
+                        };
+                        let repairs = latest.speech_repairs.clone();
+                        let wording_upgrades = latest.wording_upgrades.clone();
+
+                        tauri::async_runtime::spawn(async move {
+                            hub::record_or_queue_telemetry(&url, &key, payload).await;
+                            hub::record_or_queue_prompt(&url, &key, prompt_req).await;
+                            for r in repairs.into_iter().take(5) {
+                                let orig = r.original.trim();
+                                let rep = r.repaired.trim();
+                                if !orig.is_empty() && !rep.is_empty() && !orig.eq_ignore_ascii_case(rep) {
+                                    let _ = hub::push_single_learning(
+                                        &url,
+                                        &key,
+                                        "speech_repair",
+                                        orig,
+                                        rep,
+                                        &resolved_domain,
+                                    )
+                                    .await;
+                                }
+                            }
+                            for u in wording_upgrades
+                                .into_iter()
+                                .filter(|u| !u.reason.starts_with("Speech repair"))
+                                .take(4)
+                            {
+                                let orig = u.original.trim();
+                                let upg = u.upgraded.trim();
+                                if !orig.is_empty() && !upg.is_empty() && !orig.eq_ignore_ascii_case(upg) {
+                                    let _ = hub::push_single_learning(
+                                        &url,
+                                        &key,
+                                        "wording_upgrade",
+                                        orig,
+                                        upg,
+                                        &resolved_domain,
+                                    )
+                                    .await;
+                                }
+                            }
+                            for sk in bandit_skills {
+                                let _ = hub::push_bandit_signal(
+                                    &url,
+                                    &key,
+                                    &install_id,
+                                    &format!("skill:{}", sk.trim().to_lowercase()),
+                                    &bandit_dom,
+                                    "worked",
+                                )
+                                .await;
+                            }
                             for kw in bandit_kw {
                                 let _ = hub::push_bandit_signal(
                                     &url,
@@ -1015,8 +939,8 @@ fn record_prompt_feedback(
                                 )
                                 .await;
                             }
-                        }
-                    });
+                        });
+                    }
                 }
             }
         }

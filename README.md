@@ -3,21 +3,21 @@
 **Voice-first prompt engineering desktop studio built in Rust, Tauri v2, and React.**  
 Turn rough, stuttered speech or plain ideas into high-precision, practitioner-grade prompts—locally and without relying on paid LLM API keys.
 
-- **Website:** https://zibawaa.github.io/PromptForge/
+- **Website & 52s Walkthrough Film:** https://zibawaa.github.io/PromptForge/
 - **All Multi-OS Releases (Windows, macOS, Linux):** https://github.com/zibawaa/PromptForge/releases/latest
 
 ---
 
-## Multi-OS Release Downloads (`v0.2.0`)
+## Multi-OS Release Downloads (`v0.3.0`)
 
 | OS | Package | Notes |
 | --- | --- | --- |
-| Windows 10 / 11 (`x64`) | [`PromptForge_0.2.0_x64-setup.exe`](https://github.com/zibawaa/PromptForge/releases/latest/download/PromptForge_0.2.0_x64-setup.exe) | NSIS installer + signed in-app auto-updates |
-| macOS Apple Silicon (`M1–M4`) | [`PromptForge_0.2.0_aarch64.dmg`](https://github.com/zibawaa/PromptForge/releases/latest/download/PromptForge_0.2.0_aarch64.dmg) | Native **Metal GPU + Accelerate** Whisper + signed auto-updates |
-| macOS Intel (`x64`) | [`PromptForge_0.2.0_x64.dmg`](https://github.com/zibawaa/PromptForge/releases/latest/download/PromptForge_0.2.0_x64.dmg) | Accelerate CPU Whisper + signed auto-updates |
-| Linux (`x64` Portable) | [`PromptForge_0.2.0_amd64.AppImage`](https://github.com/zibawaa/PromptForge/releases/latest/download/PromptForge_0.2.0_amd64.AppImage) | `chmod +x` + signed in-app auto-updates |
-| Linux (Debian / Ubuntu) | [`PromptForge_0.2.0_amd64.deb`](https://github.com/zibawaa/PromptForge/releases/latest/download/PromptForge_0.2.0_amd64.deb) | `sudo apt install ./PromptForge_0.2.0_amd64.deb` |
-| Linux (Fedora / RHEL) | [`PromptForge-0.2.0-1.x86_64.rpm`](https://github.com/zibawaa/PromptForge/releases/latest) | `.rpm` package on Releases |
+| Windows 10 / 11 (`x64`) | [`PromptForge_0.3.0_x64-setup.exe`](https://github.com/zibawaa/PromptForge/releases/latest/download/PromptForge_0.3.0_x64-setup.exe) | NSIS installer + signed in-app auto-updates |
+| macOS Apple Silicon (`M1–M4`) | [`PromptForge_0.3.0_aarch64.dmg`](https://github.com/zibawaa/PromptForge/releases/latest/download/PromptForge_0.3.0_aarch64.dmg) | Native **Metal GPU + Accelerate** Whisper + signed auto-updates |
+| macOS Intel (`x64`) | [`PromptForge_0.3.0_x64.dmg`](https://github.com/zibawaa/PromptForge/releases/latest/download/PromptForge_0.3.0_x64.dmg) | Accelerate CPU Whisper + signed auto-updates |
+| Linux (`x64` Portable) | [`PromptForge_0.3.0_amd64.AppImage`](https://github.com/zibawaa/PromptForge/releases/latest/download/PromptForge_0.3.0_amd64.AppImage) | `chmod +x` + signed in-app auto-updates |
+| Linux (Debian / Ubuntu) | [`PromptForge_0.3.0_amd64.deb`](https://github.com/zibawaa/PromptForge/releases/latest/download/PromptForge_0.3.0_amd64.deb) | `sudo apt install ./PromptForge_0.3.0_amd64.deb` |
+| Linux (Fedora / RHEL) | [`PromptForge-0.3.0-1.x86_64.rpm`](https://github.com/zibawaa/PromptForge/releases/latest) | `.rpm` package on Releases |
 | Signed Updater Manifest | [`latest.json`](https://github.com/zibawaa/PromptForge/releases/latest/download/latest.json) | Cryptographically verified Minisign auto-updater feed |
 | Verification | [`SHA256SUMS.txt`](https://github.com/zibawaa/PromptForge/releases/latest/download/SHA256SUMS.txt) | SHA-256 checksums for all platforms |
 
@@ -26,6 +26,13 @@ Turn rough, stuttered speech or plain ideas into high-precision, practitioner-gr
 ---
 
 ## Key Capabilities
+
+### 0. Guided Quick Tour, Required Pre-Forge Popups & Strict 10/10 Quality Scale (`v0.3.0`)
+- **In-App Quick Tour:** 6-step monochrome onboarding tour launches automatically on first run and can be reopened anytime from the top bar (`TOUR`).
+- **Required Dimmed-Backdrop Clarifying Modal:** Clicking **FORGE PROMPT** dims the screen and walks through every unanswered question first—with an optional **FORGE NOW (LOWER QUALITY)** escape hatch if you want speed over completeness.
+- **Strict Feature-Completion Scoring (`0–10` / `0–100%`):** Pre-forge reminders highlight every unticked feature; technical/code prompts without a scanned codebase/engine profile stay capped at **9/10 (90%)** until grounded.
+- **Sidetone OFF by Default:** Microphone self-monitoring (`Hear myself sidetone`) starts OFF out of the box and migrates legacy installs off automatically.
+- **Confirmed-Only Learning DB:** Prompts never upload automatically on forge—only prompts you explicitly confirm worked (**YES, IT WORKED -> CONFIRM & ADD TO DB**) are saved to the learning database.
 
 ### 1. Offline Voice Capture, RNNoise Neural DSP & Phonetic Repair
 - **Local Whisper (`candle`) with Vocabulary Biasing & `LocalAgreement-2`:** Injects active repo symbols and domain terminology into Whisper `initial_prompt` (`<|startofprev|>`), streams flicker-free confirmed vs tentative grey words via Macháček et al.'s `LocalAgreement-2`, and suppresses silence hallucinations using gzip `compression_ratio` (> 2.4) + logprob gating (`flate2`).
@@ -99,7 +106,7 @@ When you describe a trailer, animation, commercial, cutscene, or video prompt—
 
 ## Terms & Privacy Notice
 
-Before recording or synthesizing prompts, PromptForge displays a mandatory **Terms & Conditions (v1.0)** consent gate. User prompts are private and never surfaced publicly to other users. Accepting these terms enables private background recording of spoken/repaired transcripts, forged prompts, injected keywords, selected skills, learned phrase repairs, and prompt outcomes under a random installation UUID (`client_install_id`). Avoid dictating secrets, passwords, or private API keys.
+Before recording or synthesizing prompts, PromptForge displays a mandatory **Terms & Conditions (v1.0)** consent gate. User prompts are private and never surfaced publicly to other users. Prompts are only saved to the learning database after you explicitly confirm that a prompt worked well (**CONFIRM & ADD TO DB**). Avoid dictating secrets, passwords, or private API keys.
 
 ---
 

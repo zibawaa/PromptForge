@@ -51,10 +51,8 @@ export const EngineScannerView: React.FC<EngineScannerViewProps> = ({
             <h2 className="font-mono text-xs font-medium tracking-[0.16em] text-[#EBEBEB] uppercase">
               03 // GAME ENGINE &amp; CODEBASE SCANNER
             </h2>
-            <p className="mt-1.5 text-xs text-[var(--ink-2)]">
-              Scan any local Unreal, Unity, Godot, Roblox, Rust/Bevy, C++/DX12,
-              or custom engine folder. Extracts real subsystems, shaders, and
-              symbols so forged prompts speak your engine&apos;s exact vocabulary.
+            <p className="mt-1 text-xs text-[var(--ink-3)]">
+              Scan a local codebase or game engine to extract real symbols and unlock 10/10 prompt quality.
             </p>
           </div>
 

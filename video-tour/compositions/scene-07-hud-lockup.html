@@ -1,0 +1,228 @@
+<template>
+  <style>
+    #root {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      font-family: "Inter", sans-serif;
+      color: #ebebeb;
+    }
+    .s7-bg {
+      position: absolute;
+      inset: 0;
+      background: #0a0a0a;
+    }
+    .s7-grid-lines {
+      position: absolute;
+      inset: 0;
+      background-image:
+        linear-gradient(to right, #141414 1px, transparent 1px),
+        linear-gradient(to bottom, #141414 1px, transparent 1px);
+      background-size: 96px 96px;
+    }
+    .s7-center {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .s7-hud-wrap {
+      position: absolute;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 36px;
+    }
+    .s7-keycaps {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 36px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+    }
+    .s7-key {
+      border: 2px solid #ebebeb;
+      background: #161616;
+      color: #ebebeb;
+      padding: 16px 32px;
+    }
+    .s7-plus {
+      color: #7a7a7a;
+    }
+    .s7-hud-bar {
+      width: 1340px;
+      border: 2px solid #ebebeb;
+      background: #161616;
+      padding: 32px 40px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 28px;
+      opacity: 0;
+    }
+    .s7-hud-left {
+      display: flex;
+      align-items: center;
+      gap: 24px;
+    }
+    .s7-hud-left img {
+      width: 54px;
+      height: 54px;
+      display: block;
+      border: 1px solid #444444;
+    }
+    .s7-hud-text {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .s7-hud-title {
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 30px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+    }
+    .s7-hud-sub {
+      font-size: 28px;
+      color: #b5b5b5;
+    }
+    .s7-hud-badge {
+      background: #ebebeb;
+      color: #0a0a0a;
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 28px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      padding: 14px 26px;
+      white-space: nowrap;
+    }
+    .s7-lockup {
+      position: absolute;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 28px;
+      text-align: center;
+      opacity: 0;
+    }
+    .s7-emblem {
+      width: 104px;
+      height: 104px;
+      border: 2px solid #ebebeb;
+      background: #161616;
+      padding: 14px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .s7-emblem img {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+    .s7-wordmark {
+      font-size: 92px;
+      font-weight: 800;
+      letter-spacing: -0.04em;
+      line-height: 1;
+      color: #ebebeb;
+    }
+    .s7-tagline {
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 32px;
+      letter-spacing: 0.12em;
+      color: #b5b5b5;
+    }
+    .s7-rule {
+      width: 620px;
+      height: 2px;
+      background: #3a3a3a;
+    }
+    .s7-meta-row {
+      display: flex;
+      align-items: center;
+      gap: 20px;
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 28px;
+      letter-spacing: 0.08em;
+    }
+    .s7-os-badge {
+      border: 1px solid #4e4e4e;
+      background: #161616;
+      color: #d6d6d6;
+      padding: 12px 24px;
+    }
+    .s7-url-badge {
+      background: #ebebeb;
+      color: #0a0a0a;
+      font-weight: 700;
+      padding: 12px 28px;
+    }
+  </style>
+
+  <div id="root" data-composition-id="scene07" data-width="1920" data-height="1080">
+    <div class="s7-bg" data-layout-ignore></div>
+    <div class="s7-grid-lines" data-layout-ignore></div>
+
+    <div class="s7-center">
+      <div class="s7-hud-wrap" id="s7-hud-wrap">
+        <div class="s7-keycaps">
+          <span class="s7-key" id="s7-k1">CTRL</span>
+          <span class="s7-plus">+</span>
+          <span class="s7-key" id="s7-k2">SHIFT</span>
+          <span class="s7-plus">+</span>
+          <span class="s7-key" id="s7-k3">SPACE</span>
+        </div>
+
+        <div class="s7-hud-bar" id="s7-hud-bar">
+          <div class="s7-hud-left">
+            <img src="assets/icons/hud.png" alt="Mini-HUD" />
+            <div class="s7-hud-text">
+              <div class="s7-hud-title">FLOATING MINI-HUD</div>
+              <div class="s7-hud-sub">Speak anywhere · Auto-pastes 100% prompt</div>
+            </div>
+          </div>
+          <span class="s7-hud-badge">AUTO-PASTE ✓</span>
+        </div>
+      </div>
+
+      <div class="s7-lockup" id="s7-lockup" data-hold>
+        <div class="s7-emblem">
+          <img src="assets/icons/brand.png" alt="PromptForge" />
+        </div>
+        <h1 class="s7-wordmark">PROMPTFORGE</h1>
+        <div class="s7-tagline">VOICE TO 100% SPEC · ZERO API KEYS</div>
+        <div class="s7-rule"></div>
+        <div class="s7-meta-row">
+          <span class="s7-os-badge">v0.3.0 · WIN · MAC · LINUX</span>
+          <span class="s7-url-badge">zibawaa.github.io/PromptForge</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    gsap.set("#s7-hud-bar", { opacity: 0, y: 20, scale: 0.97 });
+    gsap.set("#s7-lockup", { opacity: 0, y: 20, scale: 0.96 });
+
+    const tl = gsap.timeline({ paused: true });
+
+    // Local 0.0s -> 5.5s (Global 46.5s -> 52.0s)
+    tl.fromTo("#s7-k1", { backgroundColor: "#161616", color: "#EBEBEB", y: 0 }, { backgroundColor: "#EBEBEB", color: "#0A0A0A", y: 4, duration: 0.09 }, 0.06);
+    tl.fromTo("#s7-k2", { backgroundColor: "#161616", color: "#EBEBEB", y: 0 }, { backgroundColor: "#EBEBEB", color: "#0A0A0A", y: 4, duration: 0.09 }, 0.13);
+    tl.fromTo("#s7-k3", { backgroundColor: "#161616", color: "#EBEBEB", y: 0 }, { backgroundColor: "#EBEBEB", color: "#0A0A0A", y: 4, duration: 0.09 }, 0.2);
+
+    // Floating Mini-HUD snaps in immediately at 0.22s and holds cleanly until 2.35s (2.13s visible!)
+    tl.fromTo("#s7-hud-bar", { opacity: 0, y: 20, scale: 0.97 }, { opacity: 1, y: 0, scale: 1, duration: 0.26, ease: "power4.out" }, 0.22);
+
+    // 2.35s (Global 48.85s): Smooth condense into final PromptForge lockup (holds 2.75s -> 5.5s!)
+    tl.to("#s7-hud-wrap", { opacity: 0, y: -20, scale: 0.96, duration: 0.3, ease: "power3.in" }, 2.35);
+    tl.fromTo("#s7-lockup", { opacity: 0, y: 22, scale: 0.96 }, { opacity: 1, y: 0, scale: 1, duration: 0.44, ease: "power4.out" }, 2.65);
+
+    tl.to({}, { duration: 5.5 }, 0);
+    window.__timelines["scene07"] = tl;
+  </script>
+</template>

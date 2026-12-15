@@ -82,13 +82,12 @@ export const TermsGate: React.FC<TermsGateProps> = ({
               </div>
               <p>
                 Your prompts are strictly private and never displayed publicly
-                to other users (there is no public prompt gallery). To
-                continuously improve speech repair, wording precision, domain
-                detection, and synthesis quality, PromptForge records forged
-                prompts, spoken/repaired transcripts, injected keywords, selected
-                skills, and anonymized learning patterns under a random
-                installation ID. Only aggregated anonymized rules (never raw
-                user prompts) are shared across installations.
+                to other users (there is no public prompt gallery). When you
+                explicitly confirm that a forged prompt worked well and got you
+                what you wanted, PromptForge saves that confirmed prompt,
+                repaired phrasing, injected keywords, and anonymized learning
+                patterns under a random installation ID. Unconfirmed prompts
+                never leave your machine.
               </p>
             </div>
 

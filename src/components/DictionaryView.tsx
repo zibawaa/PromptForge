@@ -77,8 +77,7 @@ export const DictionaryView: React.FC<DictionaryViewProps> = ({
               PERSONAL SHORTHAND TRIGGERS ({shorthands.length})
             </h2>
             <p className="mt-1 text-xs text-[var(--ink-3)]">
-              Speak a custom trigger phrase (like &ldquo;my combat baseline&rdquo;)
-              and PromptForge auto-expands it into your full engineering baseline.
+              Expand custom spoken triggers into reusable technical phrasing.
             </p>
           </div>
         </div>

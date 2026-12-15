@@ -53,17 +53,28 @@ fn write_json_atomic<T: Serialize + ?Sized>(path: &Path, value: &T) -> Result<()
 }
 
 pub fn load_settings() -> AppSettings {
-    let mut settings: AppSettings = read_json_or_default(&config_dir().join("settings.json"));
+    let path = config_dir().join("settings.json");
+    let existed = path.exists();
+    let mut settings: AppSettings = read_json_or_default(&path);
     if settings.pstack_repo.eq_ignore_ascii_case("cursor/plugins")
         && settings.pstack_path.trim() == "pstack/skills"
     {
         settings.pstack_path = String::new();
     }
+    if !settings.sidetone_migrated_off {
+        settings.mic_monitor_enabled = false;
+        settings.sidetone_migrated_off = true;
+        if existed {
+            let _ = write_json_atomic(&path, &settings);
+        }
+    }
     settings
 }
 
 pub fn save_settings(settings: &AppSettings) -> Result<(), String> {
-    write_json_atomic(&config_dir().join("settings.json"), settings)
+    let mut to_save = settings.clone();
+    to_save.sidetone_migrated_off = true;
+    write_json_atomic(&config_dir().join("settings.json"), &to_save)
 }
 
 pub fn load_engine_profiles() -> Vec<EngineProfile> {

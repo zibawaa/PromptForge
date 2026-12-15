@@ -433,7 +433,10 @@ export interface QualityPillar {
 
 export interface CompletenessReport {
   score: number;
+  score_out_of_10?: number;
   tier_label?: string;
+  cap_reason?: string | null;
+  unticked_features?: string[];
   present_slots: string[];
   missing_slots: MissingSlot[];
   pillars?: QualityPillar[];
