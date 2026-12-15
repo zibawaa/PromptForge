@@ -16,8 +16,8 @@ Turn rough, stuttered speech or plain ideas into high-precision, practitioner-gr
 | Installer | [`PromptForge_0.1.0_x64-setup.exe`](https://github.com/zibawaa/PromptForge/releases/latest/download/PromptForge_0.1.0_x64-setup.exe) |
 | Checksums | [`SHA256SUMS.txt`](https://github.com/zibawaa/PromptForge/releases/latest/download/SHA256SUMS.txt) |
 | Platform | Windows 10 / 11 (`x64`) |
-| Size | `6.44 MiB (6,757,257 bytes)` |
-| SHA-256 | `baade3634a3efe7e29ac00b06aff7e24b00119411f11114986ceb36605f85f49` |
+| Size | `6.46 MiB (6,775,024 bytes)` |
+| SHA-256 | `f11366c82fd0c39f451dc1943771613257b37b3f93cda14a78544b78057f95c0` |
 
 ---
 
@@ -59,8 +59,9 @@ When you describe a trailer, animation, commercial, cutscene, or video prompt—
 - Surfaces interactive clarification popups (for example, resolving `"bouncing light"` to **Global Illumination (GI)** or missing video parameters) with one-click injection into the final prompt.
 - Highlights vague filler terms (`tight`, `cool`, `realistic`, `fast`) inline with dotted underlines and click-to-swap engineering terminology.
 
-### 7. Tree-Sitter AST Repo Map (PageRank), Git Co-Change Graph & Auto-Evaluated `cursor/plugins` Skills
+### 7. Tree-Sitter AST Repo Map (PageRank), Git Co-Change Graph & Star-Ranked GitHub Agent Skills
 - **Real Tree-Sitter AST Repo Map & Personalized PageRank:** Parses `.rs`, `.c/.cpp/.h/.hpp/.hh/.inl`, `.ts/.tsx`, `.js/.jsx/.mjs`, `.py`, and `.cs` via native `tree-sitter` grammars (plus shader/GDScript/Luau fallbacks) to ignore comments, extract real signatures, build a cross-file call/reference + `git log` temporal co-change graph, and inject a PageRank-ranked repo map into your target AI.
+- **Star-Ranked GitHub Agent Skills Matching (`>= 1,500 ★` Catalog):** Automatically attaches matching high-star GitHub `SKILL.md` skills (`mattpocock/skills` `347.3k ★`, `obra/superpowers` `337.9k ★`, `anthropics/skills` `208.2k ★`, `Leonxlnx/taste-skill` `129.4k ★`, `pbakaus/impeccable` `126.6k ★`, `addyosmani/agent-skills` `124.8k ★`, `vercel-labs/agent-skills` `35.9k ★`, `gamedev-skills/awesome-gamedev-agent-skills` `15.3k ★`, `remotion-dev/skills` `9.4k ★`, `trailofbits/skills` `8.8k ★`, `CloudAI-X/threejs-skills` `5.3k ★`, `supabase/agent-skills` `3.2k ★`, `morganlinton/BeautifulRust` `2.3k ★`) directly into the synthesized prompt (`<applicable_github_skills>` / `# Applicable GitHub Skills`) strictly when applicable (for example, `shader-programming` + `game-visuals` for Global Illumination in games, or `frontend-design` + `taste-skill` for Web Design).
 - **44 Built-In Skills Across [`cursor/plugins`](https://github.com/cursor/plugins/tree/main):** Automatically evaluates every single skill on every prompt (`pstack`, `cursor-team-kit`, `dyl-stack`, `thermos`, `ralph-loop`, and `advisor`) to apply only the truly relevant playbooks (`architect`, `statechart`, `tdd`, `verify-this`, `benchmark-checklist`, `thermo-nuclear-review`, `principle-the-algorithm`, etc.) without manual toggling — plus a full per-prompt `AUTO-EVALUATED SKILLS` inspection trace.
 - **Prompt Science Engine:** Uses U-shaped attention bookending (goal at top, constraints + adversarial edge-case counterexamples + binary Done Gate at bottom), prompt completeness rubric (`MISSING SLOTS` 1-click chips), affirmative constraint rewriting, and lens-grounded timestamped cinematography for video prompts.
 - **Zero-Key Web Research (Optional):** Queries public search snippets for domain-specific terminology when enabled.

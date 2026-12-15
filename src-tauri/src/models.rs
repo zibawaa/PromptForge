@@ -238,6 +238,19 @@ pub struct CompletenessReport {
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(default)]
+pub struct RecommendedGitHubSkill {
+    pub id: String,
+    pub repo: String,
+    pub skill_path: String,
+    pub url: String,
+    pub install_cmd: String,
+    pub stars: u32,
+    pub reason: String,
+    pub summary: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
 pub struct SynthesizeResult {
     pub id: String,
     pub created_at: String,
@@ -247,6 +260,7 @@ pub struct SynthesizeResult {
     pub research: Option<ResearchBrief>,
     pub matched_skills: Vec<String>,
     pub skill_evaluations: Vec<SkillEvaluation>,
+    pub recommended_github_skills: Vec<RecommendedGitHubSkill>,
     pub engine_keywords_used: Vec<String>,
     pub injected_keywords: Vec<String>,
     pub wording_upgrades: Vec<WordingUpgrade>,

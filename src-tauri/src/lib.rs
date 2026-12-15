@@ -3,6 +3,7 @@ mod autopaste;
 mod dictionary;
 mod domains;
 mod dsp;
+mod github_skills;
 mod hub;
 mod llm_profiles;
 mod memory;

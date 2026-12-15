@@ -411,6 +411,17 @@ export interface CompletenessReport {
   missing_slots: MissingSlot[];
 }
 
+export interface RecommendedGitHubSkill {
+  id: string;
+  repo: string;
+  skill_path: string;
+  url: string;
+  install_cmd: string;
+  stars: number;
+  reason: string;
+  summary: string;
+}
+
 export interface SynthesizeResult {
   id: string;
   created_at: string;
@@ -420,6 +431,7 @@ export interface SynthesizeResult {
   research: ResearchBrief | null;
   matched_skills: string[];
   skill_evaluations?: SkillEvaluation[];
+  recommended_github_skills?: RecommendedGitHubSkill[];
   engine_keywords_used: string[];
   injected_keywords: string[];
   wording_upgrades: WordingUpgrade[];

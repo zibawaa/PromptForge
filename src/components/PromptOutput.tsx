@@ -110,6 +110,7 @@ export const PromptOutput: React.FC<PromptOutputProps> = ({
   const [newKw, setNewKw] = useState("");
   const [refineText, setRefineText] = useState("");
   const [showSkillEval, setShowSkillEval] = useState(false);
+  const [copiedSkillId, setCopiedSkillId] = useState<string | null>(null);
   const [showResearch, setShowResearch] = useState(false);
   const [isEditingPrompt, setIsEditingPrompt] = useState(false);
   const [editedPromptText, setEditedPromptText] = useState("");
@@ -610,6 +611,80 @@ export const PromptOutput: React.FC<PromptOutputProps> = ({
           </button>
         </form>
       </div>
+
+      {/* Star-Ranked Applicable GitHub Skills */}
+      {result.recommended_github_skills &&
+        result.recommended_github_skills.length > 0 && (
+          <div className="border border-[var(--line)] bg-[#161616]">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--line)] px-5 py-2.5">
+              <span className="font-mono text-[10.5px] font-medium tracking-[0.12em] text-[#EBEBEB] uppercase">
+                STAR-RANKED GITHUB SKILLS EMBEDDED IN PROMPT (
+                {result.recommended_github_skills.length})
+              </span>
+              <span className="font-mono text-[9.5px] tracking-[0.1em] text-[var(--ink-3)] uppercase">
+                HIGH-STAR VERIFIED CATALOG · AUTO-MATCHED TO PROMPT
+              </span>
+            </div>
+            <div className="divide-y divide-[var(--line)] bg-[#0A0A0A]">
+              {result.recommended_github_skills.map((sk) => {
+                const starsText =
+                  sk.stars >= 1000
+                    ? `${(sk.stars / 1000).toFixed(1)}k ★`
+                    : `${sk.stars} ★`;
+                return (
+                  <div
+                    key={`${sk.repo}:${sk.id}`}
+                    className="flex flex-col gap-1.5 px-5 py-3 sm:flex-row sm:items-center sm:justify-between"
+                  >
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
+                        <span className="border border-[#EBEBEB] bg-[#EBEBEB] px-1.5 py-0.5 text-[9.5px] font-medium text-[#0A0A0A]">
+                          {starsText}
+                        </span>
+                        <span className="font-medium text-[#EBEBEB]">
+                          {sk.id}
+                        </span>
+                        <a
+                          href={sk.url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 border border-[var(--line)] bg-[#161616] px-1.5 py-0.5 text-[9.5px] text-[var(--ink-2)] hover:border-[var(--line-strong)] hover:text-[#EBEBEB]"
+                        >
+                          <span>{sk.repo}</span>
+                          <ExternalLink className="h-2.5 w-2.5" />
+                        </a>
+                      </div>
+                      <p className="text-[11px] leading-snug text-[var(--ink-2)]">
+                        {sk.reason}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await copyToClipboard(sk.install_cmd);
+                        setCopiedSkillId(`${sk.repo}:${sk.id}`);
+                        setTimeout(() => setCopiedSkillId(null), 1600);
+                      }}
+                      className="shrink-0 inline-flex items-center gap-1 border border-[var(--line-strong)] bg-[#161616] px-2.5 py-1 font-mono text-[9.5px] tracking-[0.08em] text-[#EBEBEB] uppercase hover:bg-[#EBEBEB] hover:text-[#0A0A0A]"
+                    >
+                      {copiedSkillId === `${sk.repo}:${sk.id}` ? (
+                        <>
+                          <Check className="h-2.5 w-2.5" />
+                          <span>COPIED INSTALL</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="h-2.5 w-2.5" />
+                          <span>COPY INSTALL</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
       {/* Collapsible Auto-Evaluated Cursor Plugins Skills Trace */}
       {result.skill_evaluations && result.skill_evaluations.length > 0 && (

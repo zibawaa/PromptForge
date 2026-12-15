@@ -165,6 +165,7 @@ pub fn format_blocks_for_target_ai(
                     "intent" => "objective",
                     "engine" => "codebase_context",
                     "techniques" => "technical_requirements",
+                    "github_skills" => "applicable_github_skills",
                     "antipatterns" => "constraints",
                     "proof" => "verification",
                     other => other,
@@ -188,6 +189,7 @@ pub fn format_blocks_for_target_ai(
             let intent_body = find_block_body(&blocks, "intent");
             let engine_body = find_block_body(&blocks, "engine");
             let tech_body = find_block_body(&blocks, "techniques");
+            let gh_skills_body = find_block_body(&blocks, "github_skills");
             let anti_body = blocks
                 .iter()
                 .find(|b| b.id == "antipatterns" && b.enabled && !b.content.trim().is_empty())
@@ -245,6 +247,15 @@ pub fn format_blocks_for_target_ai(
                     index: "04".to_string(),
                     title: "IMPLEMENTATION STANDARDS".to_string(),
                     content: format!("# Implementation Standards\n{t}"),
+                    enabled: true,
+                });
+            }
+            if let Some(gh) = gh_skills_body {
+                out.push(PromptBlock {
+                    id: "github_skills".to_string(),
+                    index: "04B".to_string(),
+                    title: "APPLICABLE GITHUB SKILLS".to_string(),
+                    content: format!("# Applicable GitHub Skills\n{gh}"),
                     enabled: true,
                 });
             }
@@ -333,6 +344,15 @@ pub fn format_blocks_for_target_ai(
                     enabled: true,
                 });
             }
+            if let Some(gh) = find_block_body(&blocks, "github_skills") {
+                out.push(PromptBlock {
+                    id: "github_skills".to_string(),
+                    index: "05B".to_string(),
+                    title: "RECOMMENDED GITHUB SKILLS".to_string(),
+                    content: format!("## Recommended GitHub Skills\n{gh}"),
+                    enabled: true,
+                });
+            }
 
             let proof = find_block_body(&blocks, "proof")
                 .unwrap_or_else(|| "Provide modular implementation files plus verified test results.".to_string());
@@ -383,12 +403,19 @@ pub fn format_blocks_for_target_ai(
                     enabled: true,
                 });
             }
+            let mut req_parts = Vec::new();
             if let Some(t) = find_block_body(&blocks, "techniques") {
+                req_parts.push(t);
+            }
+            if let Some(gh) = find_block_body(&blocks, "github_skills") {
+                req_parts.push(gh);
+            }
+            if !req_parts.is_empty() {
                 out.push(PromptBlock {
                     id: "techniques".to_string(),
                     index: "03".to_string(),
                     title: "TECHNICAL REQUIREMENTS".to_string(),
-                    content: format!("## Technical Requirements\n{t}"),
+                    content: format!("## Technical Requirements\n{}", req_parts.join("\n\n")),
                     enabled: true,
                 });
             }
@@ -445,6 +472,9 @@ pub fn format_blocks_for_target_ai(
             }
             if let Some(t) = find_block_body(&blocks, "techniques") {
                 ctx_parts.push(t);
+            }
+            if let Some(gh) = find_block_body(&blocks, "github_skills") {
+                ctx_parts.push(gh);
             }
             if !ctx_parts.is_empty() {
                 out.push(PromptBlock {

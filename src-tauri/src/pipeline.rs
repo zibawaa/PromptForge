@@ -8,10 +8,14 @@ use uuid::Uuid;
 use crate::domains::{self, DomainPack};
 use crate::models::{
     AppSettings, CompletenessReport, DictionaryMatch, EngineProfile, GameBrief, IntentAnalysis,
-    MemoryStore, MissingSlot, PipelineProgress, PromptBlock, PstackSkill, ResearchBrief,
-    SkillEvaluation, SynthesizeRequest, SynthesizeResult, VideoBrief, WebBrief, WordingUpgrade,
+    MemoryStore, MissingSlot, PipelineProgress, PromptBlock, PstackSkill,
+    RecommendedGitHubSkill, ResearchBrief, SkillEvaluation, SynthesizeRequest, SynthesizeResult,
+    VideoBrief, WebBrief, WordingUpgrade,
 };
-use crate::{dictionary, llm_profiles, memory, pstack, repair, research, scanner, storage, wording};
+use crate::{
+    dictionary, github_skills, llm_profiles, memory, pstack, repair, research, scanner, storage,
+    wording,
+};
 
 fn emit_progress(app: &AppHandle, stage: &str, label: &str, detail: &str, percent: u8) {
     let _ = app.emit(
@@ -345,6 +349,17 @@ pub async fn synthesize_prompt(
         &mem,
     );
 
+    let recommended_github_skills = github_skills::match_github_skills(
+        effective_input,
+        primary_domain.id,
+        &req_mut.target_mode,
+        &req_mut.target_ai,
+        active_profile,
+        req_mut.game_brief.as_ref(),
+        req_mut.web_brief.as_ref(),
+        3,
+    );
+
     let blocks = assemble_prompt_blocks(
         &req_mut,
         &intent,
@@ -356,6 +371,7 @@ pub async fn synthesize_prompt(
         &injected_keywords,
         research_brief.as_ref(),
         &matched_skills,
+        &recommended_github_skills,
         &excluded_set,
     );
 
@@ -413,6 +429,18 @@ pub async fn synthesize_prompt(
         ));
     }
 
+    if !recommended_github_skills.is_empty() {
+        let labels: Vec<String> = recommended_github_skills
+            .iter()
+            .map(|s| format!("{} ({})", s.id, github_skills::format_stars(s.stars)))
+            .collect();
+        upgrade_summary.push(format!(
+            "Attached {} star-ranked GitHub Agent Skill(s): {}.",
+            recommended_github_skills.len(),
+            labels.join(", ")
+        ));
+    }
+
     let result = SynthesizeResult {
         id: Uuid::new_v4().to_string(),
         created_at: Utc::now().to_rfc3339(),
@@ -422,6 +450,7 @@ pub async fn synthesize_prompt(
         research: research_brief,
         matched_skills: matched_skill_names,
         skill_evaluations,
+        recommended_github_skills,
         engine_keywords_used,
         injected_keywords,
         wording_upgrades: all_upgrades,
@@ -627,6 +656,7 @@ fn assemble_prompt_blocks(
     injected_keywords: &[String],
     research: Option<&ResearchBrief>,
     skills: &[PstackSkill],
+    github_skills_matched: &[RecommendedGitHubSkill],
     excluded_set: &HashSet<String>,
 ) -> Vec<PromptBlock> {
     let level = intent.inferred_complexity;
@@ -833,6 +863,32 @@ fn assemble_prompt_blocks(
         enabled: true,
     });
 
+    // 04B APPLICABLE STAR-RANKED GITHUB AGENT SKILLS
+    if !github_skills_matched.is_empty() {
+        let mut gh_buf = String::from(
+            "## Applicable GitHub Agent Skills (Star-Ranked)\nUse the following high-star GitHub skills corresponding to this task (follow their rules directly, or load them if available in your agent environment):\n",
+        );
+        for sk in github_skills_matched {
+            let _ = writeln!(
+                gh_buf,
+                "- **`{}`** from `{}` ({} ★) — {}\n  - Skill file: {}\n  - Install: `{}`",
+                sk.id,
+                sk.repo,
+                github_skills::format_stars(sk.stars),
+                sk.reason,
+                sk.url,
+                sk.install_cmd
+            );
+        }
+        blocks.push(PromptBlock {
+            id: "github_skills".to_string(),
+            index: "04B".to_string(),
+            title: "GITHUB SKILLS".to_string(),
+            content: gh_buf.trim().to_string(),
+            enabled: true,
+        });
+    }
+
     // 05 ANTI-PATTERNS
     let mut ap_buf = String::new();
     let _ = writeln!(ap_buf, "## Constraints & Anti-Patterns to Forbid");
@@ -918,6 +974,16 @@ fn assemble_master_prompt(
     skills: &[PstackSkill],
     excluded_set: &HashSet<String>,
 ) -> String {
+    let matched_gh = github_skills::match_github_skills(
+        &req.transcript,
+        domains[0].id,
+        &req.target_mode,
+        &req.target_ai,
+        profile,
+        req.game_brief.as_ref(),
+        req.web_brief.as_ref(),
+        3,
+    );
     let blocks = assemble_prompt_blocks(
         req,
         intent,
@@ -929,6 +995,7 @@ fn assemble_master_prompt(
         injected_keywords,
         research,
         skills,
+        &matched_gh,
         excluded_set,
     );
     join_enabled_blocks(&blocks)
@@ -1823,5 +1890,67 @@ mod tests {
         );
         assert!(chatgpt_prompt.contains("# Web Design Brief"));
         assert!(chatgpt_prompt.contains("Pricing Tiers"));
+    }
+
+    #[test]
+    fn embeds_applicable_github_skills_into_master_prompt() {
+        let matched = domains::classify_domains(
+            "Add realistic global illumination and shadow cascades for our Unreal Engine 5 game",
+            None,
+        );
+        let packs: Vec<&DomainPack> = matched.iter().map(|(d, _)| *d).collect();
+        let skills = pstack::builtin_skills();
+        let intent = IntentAnalysis {
+            detected_domain: packs[0].name.to_string(),
+            sub_domain: "global illumination".to_string(),
+            inferred_complexity: 4,
+            complexity_rationale: "test".to_string(),
+            target_ai_type: "claude".to_string(),
+            ..Default::default()
+        };
+
+        let claude_req = SynthesizeRequest {
+            transcript: "Add realistic global illumination and shadow cascades for our Unreal Engine 5 game"
+                .to_string(),
+            target_mode: "coding_agent".to_string(),
+            target_ai: "claude".to_string(),
+            ..Default::default()
+        };
+        let claude_prompt = assemble_master_prompt(
+            &claude_req,
+            &intent,
+            &claude_req.transcript,
+            None,
+            &packs,
+            None,
+            &[],
+            &[],
+            None,
+            &skills[..2],
+            &HashSet::new(),
+        );
+        assert!(claude_prompt.contains("<applicable_github_skills>"));
+        assert!(claude_prompt.contains("shader-programming"));
+        assert!(claude_prompt.contains("gamedev-skills/awesome-gamedev-agent-skills"));
+
+        let chatgpt_req = SynthesizeRequest {
+            target_ai: "chatgpt".to_string(),
+            ..claude_req
+        };
+        let chatgpt_prompt = assemble_master_prompt(
+            &chatgpt_req,
+            &intent,
+            &chatgpt_req.transcript,
+            None,
+            &packs,
+            None,
+            &[],
+            &[],
+            None,
+            &skills[..2],
+            &HashSet::new(),
+        );
+        assert!(chatgpt_prompt.contains("# Applicable GitHub Skills"));
+        assert!(chatgpt_prompt.contains("shader-programming"));
     }
 }

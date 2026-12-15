@@ -755,12 +755,12 @@
             INSTALLER: <span id="meta-filename" class="meta-val">PromptForge_0.1.0_x64-setup.exe</span>
           </div>
           <div>
-            SIZE: <span id="meta-size" class="meta-val tabular">6.44 MiB</span>
+            SIZE: <span id="meta-size" class="meta-val tabular">6.46 MiB</span>
           </div>
           <div style="display: flex; align-items: center; gap: 8px">
             <span>
               SHA-256:
-              <span id="meta-sha" class="meta-val mono">baade3634a3efe7e29ac00b06aff7e24b00119411f11114986ceb36605f85f49</span>
+              <span id="meta-sha" class="meta-val mono">f11366c82fd0c39f451dc1943771613257b37b3f93cda14a78544b78057f95c0</span>
             </span>
             <button id="copy-sha-btn" type="button" class="copy-btn">
               COPY SHA-256
@@ -1102,7 +1102,12 @@ Implement state-driven melee combat with frame-exact parry timing windows, curve
 
 <verification>
 - Frame-timeline unit tests validating input-buffer, parry deflection, and hitstop state invariants.
-</verification>`,
+</verification>
+
+<applicable_github_skills>
+- \`game-feel\` from \`gamedev-skills/awesome-gamedev-agent-skills\` (15.3k ★) — Matched [combat, parry, hitstop, input buffer]: tactile combat curves & parry cancel windows.
+- \`unreal-cpp-gameplay\` from \`gamedev-skills/awesome-gamedev-agent-skills\` (15.3k ★) — Matched [unreal, ue5]: UE5 C++ gameplay classes & subsystem lifecycles.
+</applicable_github_skills>`,
             chatgpt: `# Identity
 You are a Principal Combat & Gameplay Systems Designer operating as an autonomous coding agent.
 
@@ -1115,6 +1120,10 @@ Target Feel: Snappy & Frame-Exact at 60-120 FPS
 
 # Instructions
 Implement state-driven melee combat with frame-exact parry timing windows, curve-driven hitstop freeze modulation, and a 150ms circular input buffer.
+
+# Applicable GitHub Skills
+- \`game-feel\` (\`gamedev-skills/awesome-gamedev-agent-skills\`, 15.3k ★) — Matched [combat, parry, hitstop]: parry cancel curves & input buffering.
+- \`unreal-cpp-gameplay\` (\`gamedev-skills/awesome-gamedev-agent-skills\`, 15.3k ★) — Matched [unreal]: UE5 C++ gameplay subsystems.
 
 # Rules & Guardrails
 - Ensure instead: bind all combat timers to a fixed simulation timestep decoupled from render DeltaTime.
@@ -1207,13 +1216,15 @@ Veo Delivery Notes: Keep dialogue written cleanly after a colon without quotatio
         },
         shaders: {
           spoken:
-            '"Fix shadow cascades shimmering and add realistic bouncing light locked at 60 fps..."',
+            '"Fix shadow cascades shimmering and add realistic global illumination bouncing light locked at 60 fps in our Unreal game..."',
           chips: [
             "GRAPHICS & SHADERS",
             "Cascaded Shadow Maps (CSM)",
             "Global Illumination (GI)",
             "texel-grid snapping",
             "16.67 ms @ 60 Hz",
+            "shader-programming (15.3k ★)",
+            "game-visuals (15.3k ★)",
           ],
           outputs: {
             claude: `<role>
@@ -1224,6 +1235,13 @@ Act as a Principal Graphics & Rendering Engineer.
 Stabilize Cascaded Shadow Maps (CSM) via world-space texel-grid snapping and add temporal multi-bounce Global Illumination (GI) within a strict 16.67 ms frame budget at 60 Hz.
 </objective>
 
+<applicable_github_skills>
+- \`shader-programming\` from \`gamedev-skills/awesome-gamedev-agent-skills\` (15.3k ★) — Matched [global illumination, shadow cascade, lighting]: GPU shader pipelines for GI, shadow cascades & PBR lighting.
+  - Install: \`npx skills add gamedev-skills/awesome-gamedev-agent-skills --skill shader-programming\`
+- \`game-visuals\` from \`gamedev-skills/awesome-gamedev-agent-skills\` (15.3k ★) — Matched [global illumination, lighting, game]: bounce illumination & visual readability.
+- \`performance-optimization\` from \`addyosmani/agent-skills\` (124.8k ★) — Matched [60 fps, frame time]: GPU/CPU frame budget profiling.
+</applicable_github_skills>
+
 <constraints>
 - Avoid: Unsynchronized UAV writes or un-snapped camera-space shadow frustum matrices.
 </constraints>`,
@@ -1232,6 +1250,11 @@ You are a Principal Graphics & Rendering Engineer.
 
 # Instructions
 Eliminate Cascaded Shadow Map sub-pixel shimmer with world-space texel-grid snapping and integrate stabilized multi-bounce Global Illumination (GI) inside a 16.67 ms GPU budget.
+
+# Applicable GitHub Skills
+- \`shader-programming\` (\`gamedev-skills/awesome-gamedev-agent-skills\`, 15.3k ★) — Matched [global illumination, shadow cascade]: GI, cascade texel snapping & PBR shaders.
+- \`game-visuals\` (\`gamedev-skills/awesome-gamedev-agent-skills\`, 15.3k ★) — Matched [global illumination, game]: indirect bounce lighting & post-processing.
+- \`performance-optimization\` (\`addyosmani/agent-skills\`, 124.8k ★) — Matched [60 fps]: critical-path profiling.
 
 # Rules & Guardrails
 - Ensure instead: snap cascade projection matrices in light-space texel increments and add explicit RenderGraph barrier transitions.`,
@@ -1243,6 +1266,10 @@ Stabilize Cascaded Shadow Maps (CSM) and add temporal multi-bounce Global Illumi
 
 ## Critical Constraints
 - Ensure instead: use explicit world-space texel snapping across cascade transitions.
+
+## Recommended GitHub Skills
+- \`shader-programming\` (\`gamedev-skills/awesome-gamedev-agent-skills\`, 15.3k ★) — Matched [global illumination, shadow cascade].
+- \`game-visuals\` (\`gamedev-skills/awesome-gamedev-agent-skills\`, 15.3k ★) — Matched [global illumination, game].
 
 ## Output Format & Verification
 Respond with GPU pass timeline, HLSL/WGSL snapping math, and RenderDoc validation steps.`,
@@ -1278,6 +1305,12 @@ Scope: Principal Web Designer & Frontend Design Systems Architect — establish 
 Design and implement an editorial developer landing page governed by strict semantic CSS custom properties, crisp hairline structure, clamped responsive typography, and zero decorative gradient clutter.
 </objective>
 
+<applicable_github_skills>
+- \`frontend-design\` from \`anthropics/skills\` (208.2k ★) — Matched [website, web design, landing page, typography]: distinctive UI craftsmanship avoiding AI-slop templates.
+- \`taste-skill\` from \`Leonxlnx/taste-skill\` (129.4k ★) — Matched [web design, minimal, editorial]: typography restraint & browser verification.
+- \`web-design-guidelines\` from \`vercel-labs/agent-skills\` (35.9k ★) — Matched [website, landing page, typography]: Web Interface Guidelines & keyboard affordances.
+</applicable_github_skills>
+
 <constraints>
 - Ensure visual hierarchy relies on contrast, spacing cadence, and type scale rather than stock SaaS purple gradients or floating badge clutter.
 - Validate GPU-composited transitions with full \`@media (prefers-reduced-motion: reduce)\` fallback.
@@ -1298,6 +1331,11 @@ Typography: Space Grotesk + JetBrains Mono | Stack: React 19 + TypeScript + Tail
 
 # Instructions
 Implement an editorial developer landing page anchored by semantic CSS tokens, crisp 1px borders, fluid CSS Grid breakpoints, and explicit hover, focus-visible, loading, and empty states.
+
+# Applicable GitHub Skills
+- \`frontend-design\` (\`anthropics/skills\`, 208.2k ★) — Matched [website, landing page]: distinctive typography & token-driven craft.
+- \`taste-skill\` (\`Leonxlnx/taste-skill\`, 129.4k ★) — Matched [editorial, minimal]: opinionated art direction & anti-slop guardrails.
+- \`accessibility-engineering\` (\`addyosmani/agent-skills\`, 124.8k ★) — Matched [web design]: WCAG AA contrast & keyboard navigation.
 
 # Rules & Guardrails
 - Ensure instead: bind surface/text colors to semantic tokens meeting WCAG 2.1 AA contrast and animate only composited transform/opacity properties.
