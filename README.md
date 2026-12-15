@@ -16,8 +16,8 @@ Turn rough, stuttered speech or plain ideas into high-precision, practitioner-gr
 | Installer | [`PromptForge_0.1.0_x64-setup.exe`](https://github.com/zibawaa/PromptForge/releases/latest/download/PromptForge_0.1.0_x64-setup.exe) |
 | Checksums | [`SHA256SUMS.txt`](https://github.com/zibawaa/PromptForge/releases/latest/download/SHA256SUMS.txt) |
 | Platform | Windows 10 / 11 (`x64`) |
-| Size | `5.21 MiB (5,461,243 bytes)` |
-| SHA-256 | `061ba51953b9e52176a1171538a2c753e24cd9aa6c8037` |
+| Size | `5.23 MiB (5,480,556 bytes)` |
+| SHA-256 | `a0c8d2bb0261daeb575d487fb6755fe4ea1f770b1acf9ce87bf9d2cbf5795abb` |
 
 ---
 
@@ -64,9 +64,9 @@ When you describe a trailer, animation, commercial, cutscene, or video prompt—
 - **Storyboard:** Either auto-generate a 4-beat timecoded shot breakdown or enter custom shots (`Time / Beat`, `Visual & What Happens`, `Camera & Transition`)
 - **Format & Audio:** Aspect ratio (`16:9`, `9:16`, `2.39:1`, `1:1`), duration, FPS cadence, and sound/foley direction
 
-### 4. Local Engine Scanner & `pstack/skills` Integration
+### 4. Local Engine Scanner & Expanded `pstack` Integration
 - **Engine Folder Scanner:** Indexes local codebases (respecting `.gitignore`) to ground prompts in real project subsystems, file paths, and symbols.
-- **`pstack/skills` Playbooks:** Embeds and syncs engineering rigor playbooks (`/poteto-mode`, `/architect`, `/unslop`, `/tdd`, `/verify`, etc.) directly into prompt verification constraints.
+- **27 Built-In `pstack` Skills & Playbooks:** Distilled directly from `cursor/plugins/pstack` (`poteto-mode`, `architect`, `statechart`, `interrogate`, `sharpen`, `reframe`, `in-your-own-words`, `arena`, `benchmark-checklist`, `no-prose`, `tdd`, `unslop`, plus core engineering principles) — plus live GitHub syncing and one-click `/SHARPEN`, `/REFRAME`, `/INTERROGATE`, `/IN-YOUR-OWN-WORDS`, `/ARENA PROTOTYPE`, and `/NO-PROSE` prompt modifiers.
 - **Zero-Key Web Research (Optional):** Queries public search snippets for domain-specific terminology when enabled.
 
 ### 5. Floating Mini-HUD & Auto-Paste (`Ctrl+Shift+Space`)

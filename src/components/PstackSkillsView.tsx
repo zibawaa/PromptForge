@@ -15,6 +15,21 @@ interface PstackSkillsViewProps {
   onToggleSkillId: (id: string) => void;
 }
 
+type SkillCategory = "all" | "core" | "prompt" | "principles";
+
+const isPromptCraftSkill = (s: PstackSkill): boolean =>
+  [
+    "sharpen",
+    "reframe",
+    "in-your-own-words",
+    "no-prose",
+    "prompt-engineering-patterns",
+    "technical-writing",
+  ].includes(s.id.toLowerCase()) ||
+  s.tags.some((t) =>
+    ["prompt-craft", "prompt", "specification", "clarity"].includes(t.toLowerCase())
+  );
+
 export const PstackSkillsView: React.FC<PstackSkillsViewProps> = ({
   skills,
   isSyncing,
@@ -27,20 +42,37 @@ export const PstackSkillsView: React.FC<PstackSkillsViewProps> = ({
   onToggleSkillId,
 }) => {
   const [filter, setFilter] = useState("");
+  const [category, setCategory] = useState<SkillCategory>("all");
   const [inspectedId, setInspectedId] = useState<string>(
     skills[0]?.id ?? "poteto-mode"
   );
 
   const filteredSkills = useMemo(() => {
     const q = filter.trim().toLowerCase();
-    if (!q) return skills;
-    return skills.filter(
-      (s) =>
+    return skills.filter((s) => {
+      if (category === "principles" && !s.id.startsWith("principle-")) {
+        return false;
+      }
+      if (
+        category === "prompt" &&
+        (s.id.startsWith("principle-") || !isPromptCraftSkill(s))
+      ) {
+        return false;
+      }
+      if (
+        category === "core" &&
+        (s.id.startsWith("principle-") || isPromptCraftSkill(s))
+      ) {
+        return false;
+      }
+      if (!q) return true;
+      return (
         s.name.toLowerCase().includes(q) ||
         s.description.toLowerCase().includes(q) ||
         s.tags.some((t) => t.toLowerCase().includes(q))
-    );
-  }, [skills, filter]);
+      );
+    });
+  }, [skills, filter, category]);
 
   const inspectedSkill =
     skills.find((s) => s.id === inspectedId) ?? filteredSkills[0] ?? null;
@@ -103,6 +135,51 @@ export const PstackSkillsView: React.FC<PstackSkillsViewProps> = ({
             />
             <span>AUTO-MATCH PER PROMPT</span>
           </label>
+        </div>
+
+        <div className="mt-3 flex flex-wrap gap-1.5 border-t border-[var(--line)] pt-3">
+          {(
+            [
+              ["all", "ALL"],
+              ["core", "CORE PLAYBOOKS"],
+              ["prompt", "PROMPT CRAFT"],
+              ["principles", "PRINCIPLES"],
+            ] as [SkillCategory, string][]
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setCategory(id)}
+              className={`border px-3 py-1 font-mono text-[10px] tracking-[0.1em] uppercase transition-colors ${
+                category === id
+                  ? "border-[#EBEBEB] bg-[#EBEBEB] font-medium text-[#0A0A0A]"
+                  : "border-[var(--line)] bg-[#0A0A0A] text-[var(--ink-2)] hover:border-[var(--line-strong)] hover:text-[#EBEBEB]"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        <div className="mt-3 grid gap-3 border border-[var(--line)] bg-[#0A0A0A] p-3.5 sm:grid-cols-2">
+          <div>
+            <div className="font-mono text-[9.5px] tracking-[0.14em] text-[#EBEBEB] uppercase">
+              PSTACK PROMPTING DISCIPLINE (PROMPTING.MD) — PUT IN
+            </div>
+            <p className="mt-1 text-[11.5px] leading-relaxed text-[var(--ink-2)]">
+              Goal &amp; intent · Binary pass/fail Done Check · Real proof to
+              show · Known repro symptoms · Real constraints
+            </p>
+          </div>
+          <div>
+            <div className="font-mono text-[9.5px] tracking-[0.14em] text-[var(--ink-3)] uppercase">
+              LEAVE OUT
+            </div>
+            <p className="mt-1 text-[11.5px] leading-relaxed text-[var(--ink-3)]">
+              Over-prescribing the <em>how</em> · Rigid manual step lists ·
+              Premature root-cause guesses before restatement
+            </p>
+          </div>
         </div>
       </div>
 

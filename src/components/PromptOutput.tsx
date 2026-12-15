@@ -497,6 +497,33 @@ export const PromptOutput: React.FC<PromptOutputProps> = ({
           </pre>
         )}
 
+        {/* One-Click pstack Prompt Modifiers */}
+        <div className="flex flex-wrap items-center gap-1.5 border-t border-[var(--line)] bg-[#161616] px-5 py-2.5">
+          <span className="mr-1 font-mono text-[9.5px] tracking-[0.14em] text-[var(--ink-3)] uppercase">
+            PSTACK MODIFIERS:
+          </span>
+          {(
+            [
+              ["/SHARPEN", "/sharpen Make deeper, not bigger"],
+              ["/REFRAME", "/reframe Upgrade with ranked expert terms"],
+              ["/INTERROGATE", "/interrogate Challenge & require proven run findings"],
+              ["/IN-YOUR-OWN-WORDS", "/in-your-own-words Restate goal in plain English first"],
+              ["/ARENA PROTOTYPE", "/arena Prototype competing options before choosing"],
+              ["/NO-PROSE", "/no-prose Strip filler and use binary pass/fail Done Checks"],
+            ] as const
+          ).map(([label, cmd]) => (
+            <button
+              key={label}
+              type="button"
+              disabled={isSynthesizing}
+              onClick={() => onRefine(cmd)}
+              className="border border-[var(--line)] bg-[#0A0A0A] px-2.5 py-1 font-mono text-[9.5px] tracking-[0.08em] text-[var(--ink-2)] uppercase transition-colors hover:border-[#EBEBEB] hover:bg-[#EBEBEB] hover:text-[#0A0A0A] disabled:opacity-35"
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
         {/* Refinement Bar */}
         <form
           onSubmit={handleRefineSubmit}

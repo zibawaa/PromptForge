@@ -415,11 +415,14 @@ fn select_skills(
             .collect();
     }
 
+    let refinement_str = req.refinement_instruction.as_deref().unwrap_or("");
+    let refinement_lower = refinement_str.to_lowercase();
     let combined_query = format!(
-        "{} {} {}",
+        "{} {} {} {}",
         req.transcript,
         intent.sub_domain,
-        intent.implicit_requirements.join(" ")
+        intent.implicit_requirements.join(" "),
+        refinement_str
     );
     let mut candidates = pstack::match_skills_for_mode(
         &combined_query,
@@ -431,6 +434,26 @@ fn select_skills(
     candidates.sort_by(|a, b| {
         memory::skill_boost(mem, &b.id).cmp(&memory::skill_boost(mem, &a.id))
     });
+
+    // Force-include any pstack skill invoked explicitly via slash command in refinement_instruction
+    if !refinement_lower.is_empty() {
+        let mut forced = Vec::new();
+        for skill in all_skills {
+            let cmd = format!("/{}", skill.id.to_lowercase());
+            if refinement_lower.contains(&cmd)
+                && !forced.iter().any(|s: &PstackSkill| s.id == skill.id)
+            {
+                forced.push(skill.clone());
+            }
+        }
+        for c in candidates {
+            if !forced.iter().any(|s| s.id == c.id) {
+                forced.push(c);
+            }
+        }
+        candidates = forced;
+    }
+
     candidates.truncate(5);
     candidates
 }

@@ -103,6 +103,168 @@ pub fn builtin_skills() -> Vec<PstackSkill> {
             tags: vec!["prompt".into(), "specification".into(), "clarity".into(), "context".into(), "structure".into()],
             is_builtin: true,
         },
+        PstackSkill {
+            id: "sharpen".to_string(),
+            name: "sharpen".to_string(),
+            description: "Make a prompt deeper, not bigger: name top-pro blind spots, rawest sources, concrete tools, and external proof before rewriting.".to_string(),
+            source_path: "builtin://pstack/skills/sharpen/SKILL.md".to_string(),
+            content: "Before implementing: (1) Name what a top professional would inspect here that wasn't asked for; (2) Start from the rawest artifacts rather than pre-digested summaries; (3) Name specific domain tools and methods; (4) Define what external observable signal proves the result right; (5) Prototype experimental choices cleanly and reserve taste/product calls for the human.".to_string(),
+            tags: vec!["prompt-craft".into(), "prompt".into(), "deep".into(), "sharpen".into(), "planning".into()],
+            is_builtin: true,
+        },
+        PstackSkill {
+            id: "reframe".to_string(),
+            name: "reframe".to_string(),
+            description: "Teach the expert terminology and neighboring-field patterns for a problem, then rewrite the goal in precise domain language.".to_string(),
+            source_path: "builtin://pstack/skills/reframe/SKILL.md".to_string(),
+            content: "Disambiguate the underlying problem first, surface 8-12 ranked technical terms tied directly to real systems, borrow solved patterns from neighboring engineering domains (noting where analogies break), highlight unmentioned critical concerns, and restate the spec using the upgraded vocabulary.".to_string(),
+            tags: vec!["prompt-craft".into(), "prompt".into(), "terminology".into(), "lexicon".into(), "reframe".into()],
+            is_builtin: true,
+        },
+        PstackSkill {
+            id: "interrogate".to_string(),
+            name: "interrogate".to_string(),
+            description: "Adversarial stress-test review: try to break the change or design; only findings proven by an actual command/run survive.".to_string(),
+            source_path: "builtin://pstack/skills/interrogate/SKILL.md".to_string(),
+            content: "Attempt to break the design or implementation against real code and state. Report only findings backed by an executed failing test, repro script, or observed run output that breaks the intent. Drop untested style/speculative nits.".to_string(),
+            tags: vec!["review".into(), "audit".into(), "adversarial".into(), "verification".into(), "security".into()],
+            is_builtin: true,
+        },
+        PstackSkill {
+            id: "in-your-own-words".to_string(),
+            name: "in-your-own-words".to_string(),
+            description: "Restate the user's true intent, invariants, and problem shape in plain language before touching any code.".to_string(),
+            source_path: "builtin://pstack/skills/in-your-own-words/SKILL.md".to_string(),
+            content: "For ambiguous or noisy requests, restate the underlying problem, constraints, and intended outcome in plain direct sentences first so misunderstandings surface before any edits or architecture choices occur.".to_string(),
+            tags: vec!["prompt-craft".into(), "prompt".into(), "clarity".into(), "planning".into()],
+            is_builtin: true,
+        },
+        PstackSkill {
+            id: "arena".to_string(),
+            name: "arena".to_string(),
+            description: "Compare multiple independent prototypes or design approaches empirically on the same fixture and let observed metrics settle the choice.".to_string(),
+            source_path: "builtin://pstack/skills/arena/SKILL.md".to_string(),
+            content: "Never blindly lock onto the first draft for uncertain design problems. Prototype 2-3 bounded competing options, capture visual/performance evidence or test metrics side by side, and select the winner based on observed evidence.".to_string(),
+            tags: vec!["prototype".into(), "design".into(), "compare".into(), "architecture".into()],
+            is_builtin: true,
+        },
+        PstackSkill {
+            id: "figure-it-out".to_string(),
+            name: "figure-it-out".to_string(),
+            description: "Autonomous problem-solving without punting obvious investigation back to the human: read logs, trace code, and verify locally.".to_string(),
+            source_path: "builtin://pstack/skills/figure-it-out/SKILL.md".to_string(),
+            content: "Resolve empirical questions by reading source files, running local diagnostics, and inspecting observed state directly rather than guessing or asking the human questions tools can answer.".to_string(),
+            tags: vec!["investigation".into(), "autonomous".into(), "debugging".into()],
+            is_builtin: true,
+        },
+        PstackSkill {
+            id: "benchmark-checklist".to_string(),
+            name: "benchmark-checklist".to_string(),
+            description: "Strict hardware/workload benchmarking checklist: isolated baseline vs candidate measurements, warmups, variance bounds, and artifact capture.".to_string(),
+            source_path: "builtin://pstack/skills/benchmark-checklist/SKILL.md".to_string(),
+            content: "Measure baseline vs modified performance on identical deterministic workloads after warmup iterations. Report P50/P95/P99 timings, frame time (ms), memory delta, and variance rather than cherry-picked single runs.".to_string(),
+            tags: vec!["performance".into(), "profiling".into(), "benchmark".into(), "fps".into(), "latency".into()],
+            is_builtin: true,
+        },
+        PstackSkill {
+            id: "no-prose".to_string(),
+            name: "no-prose".to_string(),
+            description: "Remove narrative filler completely; specify concrete invariants, binary pass/fail Done Checks, exact types, and verification commands.".to_string(),
+            source_path: "builtin://pstack/skills/no-prose/SKILL.md".to_string(),
+            content: "Cut conversational padding, vague adverbs, and abstract essays. Express requirements exclusively as crisp invariants, concrete type signatures, state transitions, and binary pass/fail checks.".to_string(),
+            tags: vec!["prompt-craft".into(), "prompt".into(), "precision".into(), "concise".into()],
+            is_builtin: true,
+        },
+        PstackSkill {
+            id: "no-comments".to_string(),
+            name: "no-comments".to_string(),
+            description: "Write self-documenting code where names and structure carry intent; add comments strictly for non-obvious WHY invariants.".to_string(),
+            source_path: "builtin://pstack/skills/no-comments/SKILL.md".to_string(),
+            content: "Do not emit redundant comments restating what a line of code does. Reserve inline comments strictly for subtle ordering invariants, hardware constraints, or non-obvious trade-offs.".to_string(),
+            tags: vec!["quality".into(), "code".into(), "clean".into()],
+            is_builtin: true,
+        },
+        PstackSkill {
+            id: "statechart".to_string(),
+            name: "statechart".to_string(),
+            description: "Model complex stateful systems explicitly as deterministic states, guarded transitions, actions, and unreachable-state invariants.".to_string(),
+            source_path: "builtin://pstack/skills/statechart/SKILL.md".to_string(),
+            content: "Define finite states, explicit entry/exit hooks, guarded transition tables, and illegal transition rejections upfront (ideal for melee combat phases, netcode reconciliation, AI states, and UI flows) so invalid flag combinations cannot exist.".to_string(),
+            tags: vec!["state".into(), "combat".into(), "animation".into(), "netcode".into(), "architecture".into()],
+            is_builtin: true,
+        },
+        PstackSkill {
+            id: "principle-prove-it-works".to_string(),
+            name: "principle-prove-it-works".to_string(),
+            description: "Principle: never claim completion without executed post-edit tests, command outputs, or runtime proof verifying every assertion.".to_string(),
+            source_path: "builtin://pstack/skills/principle-prove-it-works/SKILL.md".to_string(),
+            content: "Principle — Prove It Works: Every implementation must end with executed verification on the final code state, pasting real test/profiler counts with zero skipped assertions or silent fallbacks.".to_string(),
+            tags: vec!["principle".into(), "verification".into(), "proof".into(), "testing".into()],
+            is_builtin: true,
+        },
+        PstackSkill {
+            id: "principle-fix-root-causes".to_string(),
+            name: "principle-fix-root-causes".to_string(),
+            description: "Principle: trace failures to their origin invariant and fix the root mechanism rather than masking symptoms with retries or sleeps.".to_string(),
+            source_path: "builtin://pstack/skills/principle-fix-root-causes/SKILL.md".to_string(),
+            content: "Principle — Fix Root Causes: Reject bandaids like arbitrary sleeps, defensive null swallows, or duplicate caches. Identify why invalid state was produced and eliminate it at the source.".to_string(),
+            tags: vec!["principle".into(), "debugging".into(), "bug".into(), "root-cause".into()],
+            is_builtin: true,
+        },
+        PstackSkill {
+            id: "principle-subtract-before-you-add".to_string(),
+            name: "principle-subtract-before-you-add".to_string(),
+            description: "Principle: simplify, collapse duplicate branches, and delete dead code paths before introducing new abstractions or knobs.".to_string(),
+            source_path: "builtin://pstack/skills/principle-subtract-before-you-add/SKILL.md".to_string(),
+            content: "Principle — Subtract Before You Add: Ask whether removing a branch, config flag, or intermediate layer solves the issue cleanly before adding new complexity.".to_string(),
+            tags: vec!["principle".into(), "refactor".into(), "simplicity".into(), "architecture".into()],
+            is_builtin: true,
+        },
+        PstackSkill {
+            id: "principle-attack-the-premise".to_string(),
+            name: "principle-attack-the-premise".to_string(),
+            description: "Principle: verify that the requested framing isn't solving the wrong bottleneck or carrying a false assumption before optimizing.".to_string(),
+            source_path: "builtin://pstack/skills/principle-attack-the-premise/SKILL.md".to_string(),
+            content: "Principle — Attack the Premise: Challenge implicit assumptions early—check if a simpler structural change removes the entire class of problem rather than polishing a broken premise.".to_string(),
+            tags: vec!["principle".into(), "prompt-craft".into(), "design".into(), "planning".into()],
+            is_builtin: true,
+        },
+        PstackSkill {
+            id: "principle-test-behavior-not-implementation".to_string(),
+            name: "principle-test-behavior-not-implementation".to_string(),
+            description: "Principle: write observable contract and state-transition assertions rather than brittle tests coupled to private helpers or mocks.".to_string(),
+            source_path: "builtin://pstack/skills/principle-test-behavior-not-implementation/SKILL.md".to_string(),
+            content: "Principle — Test Behavior Not Implementation: Assert public inputs, frame-state transitions, and persisted outputs through real boundaries so safe internal refactors keep tests green.".to_string(),
+            tags: vec!["principle".into(), "testing".into(), "tdd".into(), "verification".into()],
+            is_builtin: true,
+        },
+        PstackSkill {
+            id: "principle-experience-first".to_string(),
+            name: "principle-experience-first".to_string(),
+            description: "Principle: optimize for what the player or end user actually feels—input responsiveness, frame cadence, visual feedback, and clarity.".to_string(),
+            source_path: "builtin://pstack/skills/principle-experience-first/SKILL.md".to_string(),
+            content: "Principle — Experience First: Anchor technical choices (input buffering, hitstop curves, UI latency, audio sync) in tangible player/user feel rather than abstract elegance alone.".to_string(),
+            tags: vec!["principle".into(), "combat".into(), "ux".into(), "gameplay".into(), "feel".into()],
+            is_builtin: true,
+        },
+        PstackSkill {
+            id: "principle-model-the-domain".to_string(),
+            name: "principle-model-the-domain".to_string(),
+            description: "Principle: encode valid business/gameplay states cleanly in domain types so illegal combinations become unrepresentable at compile time.".to_string(),
+            source_path: "builtin://pstack/skills/principle-model-the-domain/SKILL.md".to_string(),
+            content: "Principle — Model the Domain: Replace loosely typed string/bool flag bags with crisp sum types/enums and owned structs that make invalid state transitions unrepresentable.".to_string(),
+            tags: vec!["principle".into(), "domain".into(), "types".into(), "architecture".into(), "rust".into()],
+            is_builtin: true,
+        },
+        PstackSkill {
+            id: "principle-sequence-verifiable-units".to_string(),
+            name: "principle-sequence-verifiable-units".to_string(),
+            description: "Principle: break multi-part changes into small vertical slices where every slice compiles, runs, and proves itself independently.".to_string(),
+            source_path: "builtin://pstack/skills/principle-sequence-verifiable-units/SKILL.md".to_string(),
+            content: "Principle — Sequence Verifiable Units: Deliver work in self-contained slices with an explicit Done Check per step instead of big-bang unverified edits.".to_string(),
+            tags: vec!["principle".into(), "planning".into(), "verification".into(), "shipping".into()],
+            is_builtin: true,
+        },
     ]
 }
 
@@ -437,6 +599,7 @@ pub fn match_skills_for_mode(
         intent_boosts.insert("tdd", 24);
         intent_boosts.insert("how", 12);
         intent_boosts.insert("blast-radius", 10);
+        intent_boosts.insert("principle-fix-root-causes", 18);
     }
     if query_lower.contains("design")
         || query_lower.contains("system")
@@ -449,19 +612,64 @@ pub fn match_skills_for_mode(
         intent_boosts.insert("architect", 20);
         intent_boosts.insert("why", 10);
         intent_boosts.insert("how", 10);
+        intent_boosts.insert("principle-model-the-domain", 12);
+    }
+    if query_lower.contains("combat")
+        || query_lower.contains("parry")
+        || query_lower.contains("state")
+        || query_lower.contains("animation")
+        || query_lower.contains("netcode")
+        || query_lower.contains("snappy")
+    {
+        intent_boosts.insert("statechart", 22);
+        intent_boosts.insert("principle-experience-first", 18);
+    }
+    if query_lower.contains("review")
+        || query_lower.contains("audit")
+        || query_lower.contains("challenge")
+        || query_lower.contains("stress")
+        || query_lower.contains("security")
+        || query_lower.contains("interrogate")
+    {
+        intent_boosts.insert("interrogate", 28);
+        intent_boosts.insert("blast-radius", 16);
+        intent_boosts.insert("principle-prove-it-works", 14);
     }
     if query_lower.contains("perf")
         || query_lower.contains("fps")
         || query_lower.contains("optimi")
         || query_lower.contains("slow")
         || query_lower.contains("latency")
+        || query_lower.contains("memory")
+        || query_lower.contains("benchmark")
     {
+        intent_boosts.insert("benchmark-checklist", 24);
         intent_boosts.insert("show-me-your-work", 20);
+        intent_boosts.insert("principle-prove-it-works", 14);
         intent_boosts.insert("why", 10);
+    }
+    if query_lower.contains("sharpen")
+        || query_lower.contains("reframe")
+        || query_lower.contains("deep")
+        || query_lower.contains("prompt")
+        || query_lower.contains("clarify")
+        || query_lower.contains("in-your-own-words")
+    {
+        intent_boosts.insert("sharpen", 22);
+        intent_boosts.insert("reframe", 18);
+        intent_boosts.insert("in-your-own-words", 16);
+    }
+    if query_lower.contains("compare")
+        || query_lower.contains("options")
+        || query_lower.contains("prototype")
+        || query_lower.contains("arena")
+    {
+        intent_boosts.insert("arena", 26);
     }
     if query_lower.contains("refactor") || query_lower.contains("rewrite") {
         intent_boosts.insert("blast-radius", 20);
         intent_boosts.insert("architect", 12);
+        intent_boosts.insert("principle-subtract-before-you-add", 14);
     }
 
     let mut scored: Vec<(i32, &PstackSkill)> = skills
@@ -474,10 +682,10 @@ pub fn match_skills_for_mode(
             let body_l = skill.content.to_lowercase();
 
             if id_l == "unslop" || name_l == "unslop" {
-                score += 30;
+                score += 40;
             }
             if target_mode == "coding_agent" && (id_l == "poteto-mode" || name_l == "poteto-mode") {
-                score += 30;
+                score += 40;
             }
             if let Some(&boost) = intent_boosts.get(id_l.as_str()) {
                 score += boost;
@@ -631,5 +839,38 @@ Always check dependents and save schemas before changing shared structs.
         assert_eq!(directives.len(), 2);
         assert!(directives[0].contains("failing reproduction test"));
         assert!(!directives.iter().any(|d| d.contains("assert!")));
+    }
+
+    #[test]
+    fn includes_expanded_pstack_library_and_routes_new_intents() {
+        let skills = builtin_skills();
+        assert!(skills.len() >= 26);
+
+        let combat = match_skills(
+            "Build a snappy combat state machine with parry windows",
+            "game combat",
+            &skills,
+            5,
+        );
+        let combat_ids: Vec<&str> = combat.iter().map(|s| s.id.as_str()).collect();
+        assert!(combat_ids.contains(&"statechart"));
+
+        let audit = match_skills(
+            "Interrogate and security audit the shared sync flow",
+            "review",
+            &skills,
+            5,
+        );
+        let audit_ids: Vec<&str> = audit.iter().map(|s| s.id.as_str()).collect();
+        assert!(audit_ids.contains(&"interrogate"));
+
+        let perf = match_skills(
+            "Benchmark 120 fps latency and memory allocation budget",
+            "performance",
+            &skills,
+            5,
+        );
+        let perf_ids: Vec<&str> = perf.iter().map(|s| s.id.as_str()).collect();
+        assert!(perf_ids.contains(&"benchmark-checklist"));
     }
 }

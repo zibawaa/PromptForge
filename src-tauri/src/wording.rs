@@ -417,7 +417,73 @@ pub fn apply_refinement_to_request(req: &mut SynthesizeRequest, base_inferred_le
         }
     }
 
-    Some(parsed.directive_note)
+    let lower = instr.to_lowercase();
+    let slash_modifiers: &[(&str, &str, &str)] = &[
+        (
+            "/sharpen",
+            "sharpen",
+            "Apply pstack /sharpen: state what a top pro inspects first, start from rawest material, name exact tools, define external verification proof, and prototype testable options.",
+        ),
+        (
+            "/reframe",
+            "reframe",
+            "Apply pstack /reframe: introduce 8-12 ranked domain terms tied to real systems, borrow analogous patterns from neighboring fields, and upgrade the spec.",
+        ),
+        (
+            "/interrogate",
+            "interrogate",
+            "Apply pstack /interrogate: stress-test Adversarially to break assumptions; only keep findings backed by an executed failing test or command output.",
+        ),
+        (
+            "/in-your-own-words",
+            "in-your-own-words",
+            "Apply pstack /in-your-own-words: restate the goal, invariants, and constraints in plain direct English before making any implementation edits.",
+        ),
+        (
+            "/arena",
+            "arena",
+            "Apply pstack /arena: prototype competing options on the same fixture and select the winner strictly from measured outputs/screenshots.",
+        ),
+        (
+            "/no-prose",
+            "no-prose",
+            "Apply pstack /no-prose: strip narrative filler and specify strict binary pass/fail Done Checks.",
+        ),
+        (
+            "/benchmark-checklist",
+            "benchmark-checklist",
+            "Apply pstack /benchmark-checklist: require identical baseline vs candidate runs, warmup passes, P95/P99 timings, and variance bounds.",
+        ),
+        (
+            "/statechart",
+            "statechart",
+            "Apply pstack /statechart: model all modes, guarded transitions, entry/exit actions, and illegal transitions explicitly.",
+        ),
+    ];
+
+    let mut extra_directives = Vec::new();
+    for &(cmd, skill_id, directive) in slash_modifiers {
+        if lower.contains(cmd) {
+            if !req
+                .selected_skill_ids
+                .iter()
+                .any(|id| id.eq_ignore_ascii_case(skill_id))
+            {
+                req.selected_skill_ids.push(skill_id.to_string());
+            }
+            extra_directives.push(directive);
+        }
+    }
+
+    if extra_directives.is_empty() {
+        Some(parsed.directive_note)
+    } else {
+        Some(format!(
+            "{} — {}",
+            parsed.directive_note,
+            extra_directives.join(" ")
+        ))
+    }
 }
 
 #[cfg(test)]
@@ -458,5 +524,19 @@ mod tests {
 
         assert!(lvl_aaa > lvl_simple);
         assert!(lvl_aaa >= 4);
+    }
+
+    #[test]
+    fn applies_pstack_slash_refinements_cleanly() {
+        let mut req = SynthesizeRequest {
+            transcript: "Build combat".to_string(),
+            refinement_instruction: Some("/sharpen and /interrogate this spec".to_string()),
+            ..Default::default()
+        };
+        let note = apply_refinement_to_request(&mut req, 3).expect("refinement note");
+        assert!(req.selected_skill_ids.iter().any(|s| s == "sharpen"));
+        assert!(req.selected_skill_ids.iter().any(|s| s == "interrogate"));
+        assert!(note.contains("pstack /sharpen"));
+        assert!(note.contains("pstack /interrogate"));
     }
 }
