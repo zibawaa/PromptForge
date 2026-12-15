@@ -4,6 +4,7 @@ mod dictionary;
 mod domains;
 mod dsp;
 mod hub;
+mod llm_profiles;
 mod memory;
 mod models;
 mod pipeline;

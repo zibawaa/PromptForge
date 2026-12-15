@@ -274,6 +274,76 @@ pub fn generate_suggestions_with_memory(
         }
     }
 
+    // 4. Game & Engine Context Questions: ask what game, engine/language, and core features when missing
+    let primary_is_game_systems = matches!(
+        domain_ids.first().copied(),
+        Some("game_combat" | "engine_systems")
+    );
+    let has_gameplay_terms = [
+        "combat", "snappy", "parry", "melee", "boss", "enemy", "gameplay",
+        "weapon", "platformer", "rpg", "fps", "movement", "parkour", "grapple",
+    ]
+    .iter()
+    .any(|kw| lower.contains(kw));
+    let is_game_intent = !is_video_intent && (primary_is_game_systems || has_gameplay_terms);
+
+    if is_game_intent {
+        let has_any = |terms: &[&str]| terms.iter().any(|t| lower.contains(t));
+        let game_questions: &[(&str, &str, &str, &str, &str, bool)] = &[
+            (
+                "game_what_game",
+                "Game Concept & Genre",
+                "What kind of game is this and what does the player actually do?",
+                "Grounds combat/systems architecture in your genre, camera view, and minute-to-minute loop",
+                "3rd-person action RPG where player timing, spacing, and stamina management drive melee encounters",
+                has_any(&[
+                    "soulslike", "metroidvania", "roguelike", "fps", "platformer",
+                    "fighting game", "rpg", "open world", "shooter",
+                ]),
+            ),
+            (
+                "game_engine_stack",
+                "Engine & Language Stack",
+                "Which game engine and language are you building in (Unreal, Unity, Godot, Custom C++/Rust, Roblox)?",
+                "Targets real engine APIs, scripting patterns, and frame-tick architecture",
+                "Unreal Engine 5 / C++ or Unity / C# decoupled tick architecture",
+                profile.is_some()
+                    || has_any(&[
+                        "unreal", "ue5", "unity", "godot", "roblox", "luau", "rust", "c++", "c#", "gdscript",
+                    ]),
+            ),
+            (
+                "game_core_features",
+                "Core Gameplay Features",
+                "What are the game's core features and feel pillars (e.g., parry/posture, dodge i-frames, lock-on, combo cancels, co-op)?",
+                "Turns subjective feel goals like 'snappy' into explicit combat subsystems and cancel windows",
+                "frame-exact parrying, input buffering, hitstop feedback, dodge i-frames, and animation cancel windows",
+                has_any(&["core features", "posture", "combo cancel", "lock-on"]),
+            ),
+        ];
+
+        for &(qid, term, question, why, clause, already_known) in game_questions {
+            if already_known
+                || accepted_set.contains(qid)
+                || accepted_set.contains(&term.to_lowercase())
+                || dismissed_set.contains(qid)
+                || dismissed_set.contains(&term.to_lowercase())
+                || !seen_ids.insert(qid.to_string())
+            {
+                continue;
+            }
+            out.push(PromptSuggestion {
+                id: qid.to_string(),
+                term: term.to_string(),
+                question: question.to_string(),
+                why_suggested: why.to_string(),
+                category: "game_context".to_string(),
+                inject_keyword: term.to_string(),
+                inject_clause: clause.to_string(),
+            });
+        }
+    }
+
     // Rank suggestions using adaptive memory boosts + clarify priority before truncating
     let mut ranked: Vec<(i32, usize, PromptSuggestion)> = out
         .into_iter()
@@ -281,6 +351,8 @@ pub fn generate_suggestions_with_memory(
         .map(|(idx, s)| {
             let base_prio = if s.category == "video" {
                 20
+            } else if s.category == "game_context" {
+                12
             } else if s.category == "clarify" {
                 10
             } else {
@@ -341,5 +413,19 @@ mod tests {
         assert!(sugs.iter().any(|s| s.id == "video_dim_3d_2d"));
         assert!(sugs.iter().any(|s| s.id == "video_color_script"));
         assert!(sugs.iter().any(|s| s.id == "video_storyboard"));
+    }
+
+    #[test]
+    fn suggests_game_context_questions_for_snappy_combat_prompt() {
+        let sugs = generate_suggestions_with_memory(
+            "I want a combat system that feels snappy",
+            None,
+            &[],
+            &[],
+            &MemoryStore::default(),
+        );
+        assert!(sugs.iter().any(|s| s.id == "game_what_game"));
+        assert!(sugs.iter().any(|s| s.id == "game_engine_stack"));
+        assert!(sugs.iter().any(|s| s.id == "game_core_features"));
     }
 }

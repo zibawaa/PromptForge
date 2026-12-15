@@ -14,9 +14,10 @@ Turn rough, stuttered speech or plain ideas into high-precision, practitioner-gr
 | Field | Value |
 | --- | --- |
 | Installer | [`PromptForge_0.1.0_x64-setup.exe`](https://github.com/zibawaa/PromptForge/releases/latest/download/PromptForge_0.1.0_x64-setup.exe) |
+| Checksums | [`SHA256SUMS.txt`](https://github.com/zibawaa/PromptForge/releases/latest/download/SHA256SUMS.txt) |
 | Platform | Windows 10 / 11 (`x64`) |
-| Size | `5.19 MiB (5,438,580 bytes)` |
-| SHA-256 | `5c3dd1e69d291d0dbc93ad03e6d27a519e3565814cf5f9f2d190d251fdc400be` |
+| Size | `5.21 MiB (5,461,243 bytes)` |
+| SHA-256 | `061ba51953b9e52176a1171538a2c753e24cd9aa6c8037` |
 
 ---
 
@@ -27,7 +28,29 @@ Turn rough, stuttered speech or plain ideas into high-precision, practitioner-gr
 - **Voice DSP & Monitoring:** High-pass hum filter, pre-emphasis, adaptive noise-gate suppression, self-monitoring sidetone playback, and automatic silence detection (VAD).
 - **Speech Sense & Repair:** Deduplicates human stutters and repeated words (`"I want you. I want you to..."`), fixes homophones, expands shorthands, and turns rambling speech into coherent technical intent.
 
-### 2. Technical Lexicon, Precision Editor & `"Did you mean...?"` Popups
+### 2. Target AI Prompt Formatting (`Claude`, `ChatGPT`, `Gemini`, `DeepSeek`, `Kimi`, `Video AI`)
+PromptForge adapts the synthesized output to match how each target model responds best:
+- **Claude (Anthropic):** Semantic XML tags (`<role>`, `<game_context>`, `<objective>`, `<codebase_context>`, `<technical_requirements>`, `<constraints>`, `<verification>`).
+- **ChatGPT / GPT-5 / o3 (OpenAI):** Hierarchical Markdown (`# Identity`, `# Game Context`, `# Instructions`, `<context>` delimiters, affirmative constraint framing, zero forced chain-of-thought overrides).
+- **Google Gemini:** PTCF layout (`## Persona`, `## Task`, `## Critical Constraints` placed *before* `## Grounding Context`, plus explicit output schema).
+- **DeepSeek R1 / V3:** Concise zero-shot direct framing with zero few-shot examples or step-by-step CoT overrides.
+- **Kimi K2 (Moonshot):** Front-loaded 4-block structure (`Objective`, `Verified Context`, `Constraints`, `Output Schema`) plus the assumptions/edge-case check.
+- **Video AI (Veo 3 / Sora / Kling / Runway):** Ready-to-paste natural-language shot prose starting directly with `"Create a ..."` plus positive continuity cues.
+
+### 3. Game & Engine Context Brief + Popup Questions
+- Detects combat/game/engine requests (for example, *"a combat system that feels snappy"*) and asks what game you are building, what the player does, engine/language stack, and core features/feel pillars via popups and the **01C // GAME & ENGINE CONTEXT BRIEF** panel.
+
+### 4. Video Director & Storyboard Builder (Natural-Language Prompts)
+When you describe a trailer, animation, commercial, cutscene, or video prompt—or switch to **MODE: VIDEO DIRECTOR**—PromptForge opens an interactive production brief asking for:
+- **Dimension:** `3D CGI`, `2D ANIMATION`, `2.5D PARALLAX`, `LIVE-ACTION`, or `MIXED MEDIA`
+- **Visual Style:** `Photorealistic Cinema`, `Anime / Cel-Shaded`, `Unreal Engine 5`, `Stylized 3D`, `Motion Graphics`, `Vintage 35mm Film`, `Stop-Motion / Clay`, `Graphic Novel / Ink`, or custom style
+- **Color Palette & Lighting Mood:** Palette presets + custom color script + lighting contrast direction
+- **Action & Camera Motion:** Narrative sequence description plus dolly, tracking, orbital, handheld, aerial, whip-pan, or locked camera choreography
+- **Storyboard:** Either auto-generate a 4-beat continuous shot progression or enter custom shots (`Time / Beat`, `Visual & What Happens`, `Camera & Transition`)
+- **Format & Audio:** Aspect ratio (`16:9`, `9:16`, `2.39:1`, `1:1`), duration, FPS cadence, and sound/foley direction
+- **Ready-to-Paste Prompt Output:** Outputs natural prose starting directly with `"Create a ..."` instead of dry coding-agent specs.
+
+### 5. Technical Lexicon, Precision Editor & `"Did you mean...?"` Popups
 - Matches casual wording against an internal domain dictionary across game combat, shaders/rendering, multiplayer netcode, engine architecture, audio DSP, UI/desktop, debugging, search pipelines, and video production.
 - Surfaces interactive clarification popups (for example, resolving `"bouncing light"` to **Global Illumination (GI)** or missing video parameters) with one-click injection into the final prompt.
 - Highlights vague filler terms (`tight`, `cool`, `realistic`, `fast`) inline with dotted underlines and click-to-swap engineering terminology.
@@ -99,3 +122,13 @@ pnpm tauri build --bundles nsis
 ```
 
 Compiled installers are emitted under `src-tauri/target/release/bundle/nsis/`.
+
+---
+
+## Windows Code Signing & Installer Verification
+
+Windows SmartScreen and browser download filters mark executables as trusted when they are signed by a **Certificate Authority (CA)-trusted Authenticode certificate** (or Microsoft Azure Trusted Signing / SignPath Foundation for Open Source) and build organizational reputation. Untrusted self-signed certificates do not remove SmartScreen warnings for external users.
+
+PromptForge ships ready-to-use signing and verification tooling:
+- **`scripts/sign-installer.ps1`:** Signs `prompt-forge.exe` and `PromptForge_*_x64-setup.exe` using SHA-256 + RFC 3161 timestamping (`http://timestamp.digicert.com`) from a `.pfx` file (`WINDOWS_CERT_PFX_PATH`) or Certificate Store thumbprint (`WINDOWS_SIGN_THUMBPRINT`), runs `signtool verify /pa /v`, and generates `SHA256SUMS.txt`.
+- **`.github/workflows/release.yml`:** Automatically signs tagged releases (`v*`) if **Azure Trusted Signing** secrets (`AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`, plus vars `AZURE_ENDPOINT`, `AZURE_SIGNING_ACCOUNT`, `AZURE_CERT_PROFILE`) or **`WINDOWS_CERT_BASE64`** + `WINDOWS_CERT_PASSWORD` secrets are configured in GitHub Repository Settings, attaches `SHA256SUMS.txt`, and publishes GitHub build-provenance attestations (`actions/attest-build-provenance`).

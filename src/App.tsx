@@ -18,9 +18,14 @@ import {
   VideoPromptBuilder,
   DEFAULT_VIDEO_BRIEF,
 } from "./components/VideoPromptBuilder";
+import {
+  GameBriefBuilder,
+  DEFAULT_GAME_BRIEF,
+} from "./components/GameBriefBuilder";
 import type {
   AppSettings,
   EngineProfile,
+  GameBrief,
   HubPrompt,
   PipelineProgress,
   PrecisionReport,
@@ -31,6 +36,7 @@ import type {
   StudioRecipe,
   SynthesizeRequest,
   SynthesizeResult,
+  TargetAi,
   TargetMode,
   VideoBrief,
   WhisperDownloadProgress,
@@ -109,9 +115,13 @@ export function App() {
     null
   );
   const [targetMode, setTargetMode] = useState<TargetMode>("coding_agent");
+  const [targetAi, setTargetAi] = useState<TargetAi>("claude");
   const [videoBrief, setVideoBrief] = useState<VideoBrief>(DEFAULT_VIDEO_BRIEF);
   const [videoBriefOpen, setVideoBriefOpen] = useState(false);
   const [videoBriefDismissed, setVideoBriefDismissed] = useState(false);
+  const [gameBrief, setGameBrief] = useState<GameBrief>(DEFAULT_GAME_BRIEF);
+  const [gameBriefOpen, setGameBriefOpen] = useState(false);
+  const [gameBriefDismissed, setGameBriefDismissed] = useState(false);
   const [activeProfileId, setActiveProfileId] = useState<string | null>(null);
   const [enableWebResearch, setEnableWebResearch] = useState(true);
   const [autoSelectSkills, setAutoSelectSkills] = useState(true);
@@ -348,6 +358,8 @@ export function App() {
         previous_prompt:
           opts?.refinementInstruction && result ? result.master_prompt : null,
         video_brief: includeVideoBrief ? videoBrief : null,
+        target_ai: targetAi,
+        game_brief: !includeVideoBrief && gameBriefOpen ? gameBrief : null,
       };
 
       try {
@@ -374,6 +386,9 @@ export function App() {
       result,
       videoBrief,
       videoBriefOpen,
+      targetAi,
+      gameBrief,
+      gameBriefOpen,
     ]
   );
 
@@ -597,8 +612,13 @@ export function App() {
       /\b(video|trailer|animation|short film|commercial|cutscene|storyboard|music video|motion graphics|3d animation|2d animation|reel|tiktok|youtube intro|cinematic clip|sora|veo|runway|kling|animatic)\b/i.test(
         combined
       );
+    const hasGameIntent =
+      /\b(combat|game|snappy|parry|melee|boss|enemy|weapon|platformer|fps|rpg|shader|netcode|unreal|unity|godot|roblox|hitstop|gameplay)\b/i.test(
+        combined
+      );
     if (!combined) {
       setVideoBriefDismissed(false);
+      setGameBriefDismissed(false);
     }
     if (targetMode === "video_production") {
       setVideoBriefOpen(true);
@@ -606,8 +626,18 @@ export function App() {
     }
     if (hasVideoIntent && !videoBriefDismissed) {
       setVideoBriefOpen(true);
+      return;
     }
-  }, [transcript, liveInterimText, targetMode, videoBriefDismissed]);
+    if (!hasVideoIntent && hasGameIntent && !gameBriefDismissed) {
+      setGameBriefOpen(true);
+    }
+  }, [
+    transcript,
+    liveInterimText,
+    targetMode,
+    videoBriefDismissed,
+    gameBriefDismissed,
+  ]);
 
   const handleDownloadWhisper = useCallback(
     async (modelOverride?: string) => {
@@ -732,6 +762,10 @@ export function App() {
     if (suggestion.category === "video") {
       setVideoBriefDismissed(false);
       setVideoBriefOpen(true);
+    }
+    if (suggestion.category === "game_context") {
+      setGameBriefDismissed(false);
+      setGameBriefOpen(true);
     }
     setAcceptedSuggestionIds((prev) =>
       prev.includes(suggestion.id) ? prev : [...prev, suggestion.id]
@@ -1049,6 +1083,8 @@ export function App() {
                           setAcceptedSuggestionIds([]);
                           setDismissedSuggestionIds([]);
                           setVideoBriefDismissed(false);
+                          setGameBriefDismissed(false);
+                          setGameBriefOpen(false);
                           if (targetMode !== "video_production") {
                             setVideoBriefOpen(false);
                           }
@@ -1158,10 +1194,45 @@ export function App() {
                     </select>
 
                     <select
+                      value={targetAi}
+                      onChange={(e) => setTargetAi(e.target.value as TargetAi)}
+                      aria-label="Target AI Model"
+                      className="border border-[var(--line-strong)] bg-[#0A0A0A] px-2.5 py-1.5 text-[11px] font-medium text-[#EBEBEB] outline-none focus:border-[#EBEBEB]"
+                    >
+                      <option value="claude" className="bg-[#0A0A0A]">
+                        AI: CLAUDE (XML TAGS)
+                      </option>
+                      <option value="chatgpt" className="bg-[#0A0A0A]">
+                        AI: CHATGPT / GPT-5 / o3
+                      </option>
+                      <option value="gemini" className="bg-[#0A0A0A]">
+                        AI: GOOGLE GEMINI (PTCF)
+                      </option>
+                      <option value="deepseek" className="bg-[#0A0A0A]">
+                        AI: DEEPSEEK (R1 / V3)
+                      </option>
+                      <option value="kimi" className="bg-[#0A0A0A]">
+                        AI: KIMI (K2 4-BLOCK)
+                      </option>
+                      <option value="video_ai" className="bg-[#0A0A0A]">
+                        AI: VIDEO AI (VEO/SORA/KLING)
+                      </option>
+                      <option value="other" className="bg-[#0A0A0A]">
+                        AI: OTHER / UNIVERSAL
+                      </option>
+                    </select>
+
+                    <select
                       value={targetMode}
-                      onChange={(e) =>
-                        setTargetMode(e.target.value as TargetMode)
-                      }
+                      onChange={(e) => {
+                        const nextMode = e.target.value as TargetMode;
+                        setTargetMode(nextMode);
+                        if (nextMode === "video_production") {
+                          setTargetAi("video_ai");
+                        } else if (targetAi === "video_ai") {
+                          setTargetAi("claude");
+                        }
+                      }}
                       aria-label="Target Mode"
                       className="border border-[var(--line)] bg-[#0A0A0A] px-2.5 py-1.5 text-[11px] text-[#EBEBEB] outline-none focus:border-[var(--line-strong)]"
                     >
@@ -1228,6 +1299,26 @@ export function App() {
                     >
                       VIDEO BRIEF
                     </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (gameBriefOpen) {
+                          setGameBriefOpen(false);
+                          setGameBriefDismissed(true);
+                        } else {
+                          setGameBriefDismissed(false);
+                          setGameBriefOpen(true);
+                        }
+                      }}
+                      className={`border px-2.5 py-1.5 font-mono text-[10px] tracking-[0.08em] uppercase transition-colors ${
+                        gameBriefOpen
+                          ? "border-[#EBEBEB] bg-[#EBEBEB] font-medium text-[#0A0A0A]"
+                          : "border-[var(--line)] bg-[#0A0A0A] text-[var(--ink-2)] hover:border-[var(--line-strong)] hover:text-[#EBEBEB]"
+                      }`}
+                    >
+                      GAME BRIEF
+                    </button>
                   </div>
 
                   <button
@@ -1266,6 +1357,20 @@ export function App() {
                   }}
                 />
               )}
+
+              {!(videoBriefOpen || targetMode === "video_production") &&
+                gameBriefOpen && (
+                  <GameBriefBuilder
+                    value={gameBrief}
+                    autoDetected={true}
+                    onChange={setGameBrief}
+                    onReset={() => setGameBrief(DEFAULT_GAME_BRIEF)}
+                    onCollapse={() => {
+                      setGameBriefOpen(false);
+                      setGameBriefDismissed(true);
+                    }}
+                  />
+                )}
 
               {/* Interactive Suggestion Popups */}
               <SuggestionPopups

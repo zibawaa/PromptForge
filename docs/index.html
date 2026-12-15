@@ -378,6 +378,49 @@
         font-weight: 600;
       }
 
+      .ai-tabs {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px;
+        padding: 10px 20px;
+        border-bottom: 1px solid var(--line);
+        background: var(--surface);
+      }
+
+      .aitab-lbl {
+        font-family: var(--font-mono);
+        font-size: 9.5px;
+        letter-spacing: 0.14em;
+        color: var(--ink-3);
+        text-transform: uppercase;
+        margin-right: 4px;
+      }
+
+      .aitab {
+        border: 1px solid var(--line);
+        background: var(--bg);
+        color: var(--ink-2);
+        padding: 5px 10px;
+        font-family: var(--font-mono);
+        font-size: 9.5px;
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+        cursor: pointer;
+      }
+
+      .aitab:hover {
+        border-color: var(--line-strong);
+        color: var(--ink);
+      }
+
+      .aitab.active {
+        border-color: var(--ink);
+        background: var(--ink);
+        color: var(--bg);
+        font-weight: 600;
+      }
+
       .split-pane {
         display: grid;
         grid-template-columns: 1fr 1.25fr;
@@ -712,16 +755,27 @@
             INSTALLER: <span id="meta-filename" class="meta-val">PromptForge_0.1.0_x64-setup.exe</span>
           </div>
           <div>
-            SIZE: <span id="meta-size" class="meta-val tabular">5.19 MiB</span>
+            SIZE: <span id="meta-size" class="meta-val tabular">5.21 MiB</span>
           </div>
           <div style="display: flex; align-items: center; gap: 8px">
             <span>
               SHA-256:
-              <span id="meta-sha" class="meta-val mono">5c3dd1e69d291d0dbc93ad03e6d27a519e3565814cf5f9f2d190d251fdc400be</span>
+              <span id="meta-sha" class="meta-val mono">061ba51953b9e52176a1171538a2c753e24cd9aa6c8037</span>
             </span>
             <button id="copy-sha-btn" type="button" class="copy-btn">
               COPY SHA-256
             </button>
+          </div>
+          <div>
+            CHECKSUMS:
+            <a
+              href="https://github.com/zibawaa/PromptForge/releases/latest/download/SHA256SUMS.txt"
+              target="_blank"
+              rel="noopener"
+              class="meta-val"
+              style="text-decoration: underline"
+              >SHA256SUMS.TXT</a
+            >
           </div>
         </div>
       </section>
@@ -730,7 +784,7 @@
       <section id="video-director" class="section sheet">
         <div class="sheet-header">
           <span>01 // LIVE PROMPT SYNTHESIS PREVIEW</span>
-          <span>OFFLINE SPEECH REPAIR + DOMAIN WORDING + VIDEO DIRECTOR</span>
+          <span>TARGET AI FORMATTING + GAME CONTEXT + VIDEO PROMPTS</span>
         </div>
 
         <div class="preview-tabs" role="tablist">
@@ -760,15 +814,25 @@
           </button>
         </div>
 
+        <div class="ai-tabs" role="tablist" aria-label="Target AI formatting">
+          <span class="aitab-lbl">TARGET AI:</span>
+          <button type="button" class="aitab active" data-ai="claude">CLAUDE (XML)</button>
+          <button type="button" class="aitab" data-ai="chatgpt">CHATGPT / GPT-5 / o3</button>
+          <button type="button" class="aitab" data-ai="gemini">GEMINI (PTCF)</button>
+          <button type="button" class="aitab" data-ai="deepseek">DEEPSEEK (R1/V3)</button>
+          <button type="button" class="aitab" data-ai="kimi">KIMI (K2 4-BLOCK)</button>
+          <button type="button" class="aitab" data-ai="video_ai">VIDEO AI</button>
+        </div>
+
         <div class="split-pane">
           <div class="pane-left">
             <div class="pane-tag">SPOKEN INPUT // LIVE WHISPER + REPAIR</div>
             <div id="preview-spoken" class="spoken-quote"></div>
-            <div class="pane-tag">AUTO-EXTRACTED SIGNALS &amp; UPGRADES</div>
+            <div class="pane-tag">CONTEXT BRIEF &amp; UPGRADED SIGNALS</div>
             <div id="preview-chips" class="chip-list"></div>
           </div>
           <div class="pane-right">
-            <div class="pane-tag">02 // FORGED MASTER PROMPT OUTPUT</div>
+            <div id="preview-out-tag" class="pane-tag">02 // FORGED MASTER PROMPT OUTPUT</div>
             <pre id="preview-output" class="prompt-pre"></pre>
           </div>
         </div>
@@ -906,6 +970,18 @@
 
         <div style="padding: 0 20px 20px">
           <div class="notice-box">
+            <strong>VERIFICATION &amp; WINDOWS CODE SIGNING:</strong>
+            Every GitHub release includes verified SHA-256 hashes inside
+            <a
+              href="https://github.com/zibawaa/PromptForge/releases/latest/download/SHA256SUMS.txt"
+              target="_blank"
+              rel="noopener"
+              style="text-decoration: underline"
+              >SHA256SUMS.txt</a
+            >, GitHub build provenance attestation, and preconfigured Authenticode signing hooks via
+            <code>scripts/sign-installer.ps1</code>. Note: unsigned community installers built locally without a trusted CA certificate may trigger a one-time Windows SmartScreen &ldquo;More info -&gt; Run anyway&rdquo; prompt until signed with a CA certificate (such as SignPath OSS or Azure Trusted Signing).
+          </div>
+          <div class="notice-box">
             <strong>TELEMETRY &amp; CONSENT NOTICE (v1.0):</strong>
             To continuously train speech repair and domain prompt synthesis,
             PromptForge records spoken/repaired transcripts, forged prompts,
@@ -971,29 +1047,114 @@
     </main>
 
     <script>
+      const AI_LABELS = {
+        claude: "CLAUDE (ANTHROPIC · SEMANTIC XML)",
+        chatgpt: "CHATGPT / GPT-5 / o3 (AFFIRMATIVE MARKDOWN)",
+        gemini: "GOOGLE GEMINI (PTCF · TASK-BEFORE-CONTEXT)",
+        deepseek: "DEEPSEEK R1 / V3 (ZERO-SHOT DIRECT)",
+        kimi: "KIMI K2 (4-BLOCK + EDGE-CASE CHECK)",
+        video_ai: "VIDEO AI (VEO 3 / SORA / KLING / RUNWAY)",
+      };
+
       const PREVIEWS = {
         combat: {
           spoken:
             '"I want a melee combat system with parrying and hit stop so combat feels super snappy..."',
           chips: [
-            "GAME COMBAT",
-            "parry timing windows",
-            "hitstop freeze-frame curve",
-            "input buffering",
-            "/poteto-mode",
-            "/architect",
+            "3rd-Person Action / Soulslike",
+            "Unreal Engine 5 (C++)",
+            "Melee Parrying",
+            "Hitstop & Screen Shake",
+            "Input Buffering",
+            "Snappy & Frame-Exact",
           ],
-          output: `## Role & Domain Context
+          outputs: {
+            claude: `<role>
 Act as a Principal Combat & Gameplay Systems Designer operating as a rigorous autonomous coding agent.
+</role>
 
-## Core Objective (Intent)
-Implement state-driven melee combat with frame-exact parry timing windows (startup, active deflection, recovery, posture stagger), curve-driven hitstop, and deterministic 150ms input buffering.
+<game_context>
+- Game Concept: Dark fantasy boss-rush action game
+- Genre & Camera: 3rd-Person Action / Soulslike (3rd-Person Over-Shoulder)
+- Engine & Stack: Unreal Engine 5 (C++)
+- Core Features: Melee Parrying, Input Buffering, Hitstop & Screen Shake
+- Feel & Performance: Snappy & Frame-Exact · PC 60-120 FPS
+</game_context>
 
-## Constraints & Anti-Patterns to Forbid
+<objective>
+Implement state-driven melee combat with frame-exact parry timing windows, curve-driven hitstop, and deterministic 150ms input buffering.
+</objective>
+
+<constraints>
 - Avoid: Coupling combat timing to variable render DeltaTime without fixed-timestep sub-stepping.
+</constraints>
 
-## Verification & Check for Done
-- Frame-timeline unit tests validating input-buffer, parry deflection, and hitstop state invariants.`,
+<verification>
+- Frame-timeline unit tests validating input-buffer, parry deflection, and hitstop state invariants.
+</verification>`,
+            chatgpt: `# Identity
+You are a Principal Combat & Gameplay Systems Designer operating as an autonomous coding agent.
+
+# Game Context
+<context>
+Genre: 3rd-Person Action / Soulslike | Engine: Unreal Engine 5 (C++)
+Core Features: Melee Parrying, Input Buffering, Hitstop & Screen Shake
+Target Feel: Snappy & Frame-Exact at 60-120 FPS
+</context>
+
+# Instructions
+Implement state-driven melee combat with frame-exact parry timing windows, curve-driven hitstop freeze modulation, and a 150ms circular input buffer.
+
+# Rules & Guardrails
+- Ensure instead: bind all combat timers to a fixed simulation timestep decoupled from render DeltaTime.
+
+# Acceptance Criteria
+- Provide frame-timeline unit tests verifying parry windows, buffer priority, and hitstop recovery.`,
+            gemini: `## Persona
+Principal Combat & Gameplay Systems Designer delivering precision Unreal Engine 5 architecture.
+
+## Task
+Implement a snappy melee combat system with frame-exact parry windows, curve-driven hitstop, and 150ms input buffering.
+
+## Critical Constraints
+- Ensure instead: keep combat timing locked to fixed simulation ticks rather than variable render frame delta.
+
+## Grounding Context
+- Genre & Engine: 3rd-Person Action / Soulslike in Unreal Engine 5 (C++)
+- Core Features: Melee Parrying, Hitstop & Screen Shake, Input Buffering
+
+## Output Format & Verification
+Respond with: **Architecture Plan** -> **C++ Class Changes** -> **Frame-Timeline Verification Tests**.`,
+            deepseek: `## Problem & Goal (Game Design & Combat Systems)
+Implement state-driven melee combat with frame-exact parry timing windows, curve-driven hitstop, and deterministic 150ms input buffering.
+
+## Context
+<context>
+3rd-Person Action / Soulslike in Unreal Engine 5 (C++)
+Core Features: Melee Parrying, Input Buffering, Hitstop & Screen Shake
+Feel Target: Snappy & Frame-Exact · PC 60-120 FPS
+</context>
+
+## Technical Requirements
+- Separate Startup -> Active -> Recovery -> CancelWindow frame phases on a fixed tick.
+
+## Constraints & Verification
+- Avoid variable DeltaTime coupling; verify invariants with automated frame-timeline unit tests.`,
+            kimi: `### 1. Objective
+Build a snappy melee combat controller with frame-exact parry timing windows, hitstop freeze curves, and input buffering.
+
+### 2. Verified Context
+- Game: 3rd-Person Action / Soulslike · Unreal Engine 5 (C++)
+- Core Features: Melee Parrying, Hitstop & Screen Shake, Input Buffering
+
+### 3. Constraints
+- Do not bind startup/active/recovery frame windows to variable render FPS.
+
+### 4. Output Schema & Verification
+Provide modular C++ interfaces and timeline tests.
+
+Before providing the final output, briefly list your primary assumptions and any edge cases you are unsure about.`,
+          },
         },
         video: {
           spoken:
@@ -1006,19 +1167,32 @@ Implement state-driven melee combat with frame-exact parry timing windows (start
             "Slow Dolly-In",
             "2.39:1 · 15s @ 24fps",
           ],
-          output: `## Visual Format, Dimension & Style
-- Dimension / Pipeline: 3D CGI · Unreal Engine 5
-- Format & Pacing: 2.39:1 aspect ratio · 15s total runtime · 24fps Cinema
+          outputs: {
+            video_ai: `Create a 15s 3D CGI Unreal Engine 5 video in 2.39:1 framing at 24fps Cinema pacing. Open with a smooth Slow Dolly-In camera movement capturing heavy hangar bay doors sliding open in pouring rain as a towering bipedal mech powers up and ignites its visor optics. Render every wet metallic surface, hydraulic mist, and depth plane in a cohesive Neon Cyberpunk color palette with Volumetric Fog & Rim Light, preserving crisp physical water droplets and motion physics. Pair the visuals seamlessly with Cinematic Score + Sub-Bass audio cues, settling cleanly into a steady final hero silhouette frame.
 
-## Color Script & Lighting Mood
-- Color Palette: Neon Cyberpunk
-- Lighting Contrast & Atmosphere: Volumetric Fog & Rim Light
+Follow this exact shot progression:
+- Shot 01 [00:00-00:05]: Rain streams down rusted hangar blast doors under flickering neon warning beacons, captured with a low-angle push-in and match cut on hydraulic steam release.
+- Shot 02 [00:05-00:15]: Doors part to reveal the towering mech silhouette igniting its bright visor optic, rising cleanly on an orbital crane hold.
 
-## Storyboard / Shot-by-Shot Breakdown
-- Beat 01 [Opening Hook · Wide Establishing]: Reveal rainy hangar blast doors under practical neon strobes via Slow Dolly-In.
-- Beat 02 [Action Escalation · Medium Tracking]: Doors part as hydraulic mist clears around the mech torso.
-- Beat 03 [Hero Climax · Close-Up Peak]: Mech visor optics ignite cleanly synced to sub-bass riser and match-cut.
-- Beat 04 [Resolve / End Frame]: Controlled crane hold calibrated for 2.39:1 @ 24fps.`,
+Visual Continuity:
+- Preserve identical mech armor geometry, lighting direction, and Neon Cyberpunk grading across every second.
+- Keep camera motion stabilized and fluid with shallow anamorphic depth of field.`,
+            claude: `<video_prompt>
+Create a 15s 3D CGI Unreal Engine 5 video in 2.39:1 framing at 24fps Cinema pacing. Open with a smooth Slow Dolly-In camera movement capturing heavy hangar bay doors sliding open in pouring rain as a towering bipedal mech powers up and ignites its visor optics. Render every environment detail in a Neon Cyberpunk palette with Volumetric Fog & Rim Light and Cinematic Score + Sub-Bass audio.
+</video_prompt>
+
+<storyboard_shots>
+- Shot 01 [00:00-00:05]: Rain streams down hangar blast doors under warning beacons, captured with a low-angle push-in.
+- Shot 02 [00:05-00:15]: Doors open revealing the mech silhouette igniting its visor optic, rising cleanly into an orbital crane hold.
+</storyboard_shots>`,
+            gemini: `Create a 15s 3D CGI Unreal Engine 5 video in 2.39:1 framing at 24fps Cinema pacing. Open with a smooth Slow Dolly-In camera movement capturing heavy hangar bay doors parting in rain as a towering bipedal mech ignites its visor optics, lit in Neon Cyberpunk hues with Volumetric Fog & Rim Light.
+
+Follow this exact shot progression:
+- Shot 01 [00:00-00:05]: Rain drips across hangar blast doors under strobe beacons, captured with a low-angle push-in.
+- Shot 02 [00:05-00:15]: Doors open revealing the mech silhouette igniting its eye optic on an orbital crane rise.
+
+Veo Delivery Notes: Keep dialogue written cleanly after a colon without quotation marks so subtitles do not render on screen, and anchor each clip to a single clear visual beat.`,
+          },
         },
         shaders: {
           spoken:
@@ -1030,15 +1204,52 @@ Implement state-driven melee combat with frame-exact parry timing windows (start
             "texel-grid snapping",
             "16.67 ms @ 60 Hz",
           ],
-          output: `## Core Objective (Intent)
-Stabilize Cascaded Shadow Maps (CSM) via world-space texel-grid snapping to eliminate sub-pixel shimmer, add multi-bounce Global Illumination (GI) with temporal clamping, and enforce a strict 16.67 ms @ 60 Hz frame budget.
+          outputs: {
+            claude: `<role>
+Act as a Principal Graphics & Rendering Engineer.
+</role>
 
-## Constraints & Anti-Patterns to Forbid
-- Avoid: Unsynchronized UAV writes or unbounded shadow frustum snapping resets.`,
+<objective>
+Stabilize Cascaded Shadow Maps (CSM) via world-space texel-grid snapping and add temporal multi-bounce Global Illumination (GI) within a strict 16.67 ms frame budget at 60 Hz.
+</objective>
+
+<constraints>
+- Avoid: Unsynchronized UAV writes or un-snapped camera-space shadow frustum matrices.
+</constraints>`,
+            chatgpt: `# Identity
+You are a Principal Graphics & Rendering Engineer.
+
+# Instructions
+Eliminate Cascaded Shadow Map sub-pixel shimmer with world-space texel-grid snapping and integrate stabilized multi-bounce Global Illumination (GI) inside a 16.67 ms GPU budget.
+
+# Rules & Guardrails
+- Ensure instead: snap cascade projection matrices in light-space texel increments and add explicit RenderGraph barrier transitions.`,
+            gemini: `## Persona
+Principal Graphics & Rendering Engineer.
+
+## Task
+Stabilize Cascaded Shadow Maps (CSM) and add temporal multi-bounce Global Illumination (GI) locked at 16.67 ms (60 FPS).
+
+## Critical Constraints
+- Ensure instead: use explicit world-space texel snapping across cascade transitions.
+
+## Output Format & Verification
+Respond with GPU pass timeline, HLSL/WGSL snapping math, and RenderDoc validation steps.`,
+          },
         },
       };
 
+      let activePreviewKey = "combat";
+      let activeAiKey = "claude";
+
+      function syncAiButtons() {
+        document.querySelectorAll(".aitab").forEach((btn) => {
+          btn.classList.toggle("active", btn.dataset.ai === activeAiKey);
+        });
+      }
+
       function renderPreview(key) {
+        activePreviewKey = key;
         const data = PREVIEWS[key] || PREVIEWS.combat;
         document.getElementById("preview-spoken").textContent = data.spoken;
         const chipEl = document.getElementById("preview-chips");
@@ -1049,14 +1260,40 @@ Stabilize Cascaded Shadow Maps (CSM) via world-space texel-grid snapping to elim
           span.textContent = c;
           chipEl.appendChild(span);
         });
-        document.getElementById("preview-output").textContent = data.output;
+        const preferred =
+          data.outputs[activeAiKey] ||
+          (key === "video" ? data.outputs.video_ai : data.outputs.claude);
+        document.getElementById("preview-out-tag").textContent =
+          "02 // FORGED MASTER PROMPT OUTPUT — " + (AI_LABELS[activeAiKey] || "UNIVERSAL");
+        document.getElementById("preview-output").textContent = preferred;
       }
 
       document.querySelectorAll(".ptab").forEach((btn) => {
         btn.addEventListener("click", () => {
           document.querySelectorAll(".ptab").forEach((b) => b.classList.remove("active"));
           btn.classList.add("active");
-          renderPreview(btn.dataset.preview);
+          const nextKey = btn.dataset.preview;
+          if (nextKey === "video") {
+            activeAiKey = "video_ai";
+          } else if (activeAiKey === "video_ai") {
+            activeAiKey = "claude";
+          }
+          syncAiButtons();
+          renderPreview(nextKey);
+        });
+      });
+
+      document.querySelectorAll(".aitab").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          activeAiKey = btn.dataset.ai;
+          syncAiButtons();
+          if (activeAiKey === "video_ai" && activePreviewKey !== "video") {
+            document.querySelectorAll(".ptab").forEach((b) => {
+              b.classList.toggle("active", b.dataset.preview === "video");
+            });
+            activePreviewKey = "video";
+          }
+          renderPreview(activePreviewKey);
         });
       });
       renderPreview("combat");

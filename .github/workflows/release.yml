@@ -1,0 +1,108 @@
+name: Release Windows Installer
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+jobs:
+  build-and-release:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: "10"
+
+      - name: Setup Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run Rust unit tests
+        run: cargo test --offline --manifest-path src-tauri/Cargo.toml
+
+      - name: Build Windows NSIS installer
+        run: pnpm tauri build --bundles nsis
+
+      - name: Check configured signing credentials
+        id: sign_check
+        shell: pwsh
+        env:
+          AZURE_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_EP: ${{ vars.AZURE_ENDPOINT }}
+          AZURE_ACC: ${{ vars.AZURE_SIGNING_ACCOUNT }}
+          AZURE_PROF: ${{ vars.AZURE_CERT_PROFILE }}
+          PFX_B64: ${{ secrets.WINDOWS_CERT_BASE64 }}
+        run: |
+          $hasAzure = (-not [string]::IsNullOrWhiteSpace($env:AZURE_ID)) -and (-not [string]::IsNullOrWhiteSpace($env:AZURE_EP)) -and (-not [string]::IsNullOrWhiteSpace($env:AZURE_ACC)) -and (-not [string]::IsNullOrWhiteSpace($env:AZURE_PROF))
+          $hasPfx = -not [string]::IsNullOrWhiteSpace($env:PFX_B64)
+          "azure=$hasAzure" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "pfx=$hasPfx" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+      - name: Sign installer via Azure Trusted Signing (if configured)
+        if: steps.sign_check.outputs.azure == 'True' || steps.sign_check.outputs.azure == 'true'
+        uses: azure/trusted-signing-action@v0.5.8
+        with:
+          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
+          endpoint: ${{ vars.AZURE_ENDPOINT }}
+          trusted-signing-account-name: ${{ vars.AZURE_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.AZURE_CERT_PROFILE }}
+          files-folder: src-tauri/target/release/bundle/nsis
+          files-folder-filter: "*.exe"
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.digicert.com
+
+      - name: Sign installer via PFX secret (if configured)
+        if: steps.sign_check.outputs.pfx == 'True' || steps.sign_check.outputs.pfx == 'true'
+        shell: pwsh
+        env:
+          CERT_B64: ${{ secrets.WINDOWS_CERT_BASE64 }}
+          WINDOWS_CERT_PFX_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+        run: |
+          $pfxPath = Join-Path $env:RUNNER_TEMP "codesign.pfx"
+          [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:CERT_B64))
+          .\scripts\sign-installer.ps1 -PfxPath $pfxPath -PfxPassword $env:WINDOWS_CERT_PFX_PASSWORD
+          Remove-Item -Force $pfxPath
+
+      - name: Generate SHA256SUMS.txt
+        shell: pwsh
+        run: |
+          $nsisDir = "src-tauri\target\release\bundle\nsis"
+          $setup = Get-ChildItem -Path $nsisDir -Filter "*-setup.exe" | Select-Object -First 1
+          $sha = (Get-FileHash -Path $setup.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$sha  $($setup.Name)" | Out-File -FilePath (Join-Path $nsisDir "SHA256SUMS.txt") -Encoding ascii -NoNewline
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: src-tauri/target/release/bundle/nsis/*-setup.exe
+
+      - name: Upload release assets
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            src-tauri/target/release/bundle/nsis/*-setup.exe
+            src-tauri/target/release/bundle/nsis/SHA256SUMS.txt

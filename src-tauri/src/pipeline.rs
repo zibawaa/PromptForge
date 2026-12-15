@@ -7,11 +7,11 @@ use uuid::Uuid;
 
 use crate::domains::{self, DomainPack};
 use crate::models::{
-    AppSettings, DictionaryMatch, EngineProfile, IntentAnalysis, MemoryStore, PipelineProgress,
-    PromptBlock, PstackSkill, ResearchBrief, SynthesizeRequest, SynthesizeResult, VideoBrief,
-    WordingUpgrade,
+    AppSettings, DictionaryMatch, EngineProfile, GameBrief, IntentAnalysis, MemoryStore,
+    PipelineProgress, PromptBlock, PstackSkill, ResearchBrief, SynthesizeRequest, SynthesizeResult,
+    VideoBrief, WordingUpgrade,
 };
-use crate::{dictionary, memory, pstack, repair, research, storage, wording};
+use crate::{dictionary, llm_profiles, memory, pstack, repair, research, storage, wording};
 
 fn emit_progress(app: &AppHandle, stage: &str, label: &str, detail: &str, percent: u8) {
     let _ = app.emit(
@@ -144,6 +144,26 @@ pub async fn synthesize_prompt(
             }
         }
     }
+    if let Some(ref gb) = req_mut.game_brief {
+        let mut game_terms: Vec<&str> = vec![
+            gb.genre.as_str(),
+            gb.engine_stack.as_str(),
+            gb.feel_target.as_str(),
+        ];
+        for feat in gb.core_features.iter().take(6) {
+            game_terms.push(feat.as_str());
+        }
+        for term in game_terms {
+            let clean_t = term.trim();
+            if !clean_t.is_empty()
+                && !triggered_keywords
+                    .iter()
+                    .any(|k| k.eq_ignore_ascii_case(clean_t))
+            {
+                triggered_keywords.push(clean_t.to_string());
+            }
+        }
+    }
 
     let domain_ids: Vec<&str> = domain_packs.iter().map(|d| d.id).collect();
     let dict_matches = dictionary::match_spoken_words(effective_input, &domain_ids, active_profile, 12);
@@ -176,6 +196,7 @@ pub async fn synthesize_prompt(
     let mut assumptions: Vec<String> = vec![
         format!("Primary domain focus: {}", primary_domain.name),
         format!("Target output format: {}", target_mode_label(&req_mut.target_mode)),
+        format!("Target AI formatting profile: {}", llm_profiles::target_ai_label(&req_mut.target_ai)),
     ];
     if let Some(p) = active_profile {
         assumptions.push(format!(
@@ -568,6 +589,21 @@ fn assemble_prompt_blocks(
 ) -> Vec<PromptBlock> {
     let level = intent.inferred_complexity;
     let primary = domains[0];
+    let is_video = req.target_mode == "video_production"
+        || req.video_brief.is_some()
+        || primary.id == "video_production";
+
+    if is_video {
+        let video_blocks =
+            assemble_video_prompt_blocks(req, upgraded_objective, refinement_note);
+        return llm_profiles::format_blocks_for_target_ai(
+            &req.target_ai,
+            video_blocks,
+            intent,
+            true,
+        );
+    }
+
     let mut blocks: Vec<PromptBlock> = Vec::new();
 
     // 01 ROLE
@@ -616,6 +652,17 @@ fn assemble_prompt_blocks(
         enabled: true,
     });
 
+    // 02B GAME & ENGINE CONTEXT (when GameBrief has details)
+    if let Some(gb) = req.game_brief.as_ref().filter(|g| has_game_brief(g)) {
+        blocks.push(PromptBlock {
+            id: "game_context".to_string(),
+            index: "02B".to_string(),
+            title: "GAME CONTEXT".to_string(),
+            content: build_game_context_block(gb),
+            enabled: true,
+        });
+    }
+
     // 03 ENGINE SYMBOLS & TERMINOLOGY
     let mut eng_buf = String::new();
     if !injected_keywords.is_empty() {
@@ -657,20 +704,6 @@ fn assemble_prompt_blocks(
             index: "03".to_string(),
             title: "ENGINE SYMBOLS".to_string(),
             content: eng_buf.trim().to_string(),
-            enabled: true,
-        });
-    }
-
-    // 03B VIDEO DIRECTION & STORYBOARD (when in Video Director mode, VideoBrief active, or video domain)
-    if req.target_mode == "video_production"
-        || req.video_brief.is_some()
-        || primary.id == "video_production"
-    {
-        blocks.push(PromptBlock {
-            id: "video_direction".to_string(),
-            index: "03B".to_string(),
-            title: "VIDEO DIRECTION & STORYBOARD".to_string(),
-            content: build_video_direction_block(req, upgraded_objective),
             enabled: true,
         });
     }
@@ -787,7 +820,7 @@ fn assemble_prompt_blocks(
         enabled: true,
     });
 
-    blocks
+    llm_profiles::format_blocks_for_target_ai(&req.target_ai, blocks, intent, false)
 }
 
 fn join_enabled_blocks(blocks: &[PromptBlock]) -> String {
@@ -845,18 +878,70 @@ fn build_poteto_wrapped_prompt(master_prompt: &str, matched_skills: &[String]) -
     )
 }
 
-fn build_video_direction_block(req: &SynthesizeRequest, upgraded_objective: &str) -> String {
+fn has_game_brief(gb: &GameBrief) -> bool {
+    !gb.game_title_or_concept.trim().is_empty()
+        || !gb.genre.trim().is_empty()
+        || !gb.perspective_camera.trim().is_empty()
+        || !gb.engine_stack.trim().is_empty()
+        || !gb.core_loop.trim().is_empty()
+        || !gb.core_features.is_empty()
+        || !gb.feel_target.trim().is_empty()
+        || !gb.platform_perf.trim().is_empty()
+}
+
+fn build_game_context_block(gb: &GameBrief) -> String {
+    let mut out = String::from("## Game & Engine Context\n");
+    if !gb.game_title_or_concept.trim().is_empty() {
+        let _ = writeln!(out, "- **Game Concept:** {}", gb.game_title_or_concept.trim());
+    }
+    if !gb.genre.trim().is_empty() || !gb.perspective_camera.trim().is_empty() {
+        let _ = writeln!(
+            out,
+            "- **Genre & Camera:** {} ({})",
+            if gb.genre.trim().is_empty() { "Action Game" } else { gb.genre.trim() },
+            if gb.perspective_camera.trim().is_empty() { "3rd-Person" } else { gb.perspective_camera.trim() }
+        );
+    }
+    if !gb.engine_stack.trim().is_empty() {
+        let _ = writeln!(out, "- **Engine & Stack:** {}", gb.engine_stack.trim());
+    }
+    if !gb.core_loop.trim().is_empty() {
+        let _ = writeln!(out, "- **What Player Does (Core Loop):** {}", gb.core_loop.trim());
+    }
+    if !gb.core_features.is_empty() {
+        let _ = writeln!(out, "- **Core Features:** {}", gb.core_features.join(", "));
+    }
+    if !gb.feel_target.trim().is_empty() || !gb.platform_perf.trim().is_empty() {
+        let _ = writeln!(
+            out,
+            "- **Feel & Performance Target:** {} · {}",
+            if gb.feel_target.trim().is_empty() { "Snappy & responsive" } else { gb.feel_target.trim() },
+            if gb.platform_perf.trim().is_empty() { "Locked 60 FPS" } else { gb.platform_perf.trim() }
+        );
+    }
+    out.trim().to_string()
+}
+
+fn strip_trailing_punct(s: &str) -> &str {
+    s.trim().trim_end_matches(&['.', '!', '?'][..]).trim()
+}
+
+fn assemble_video_prompt_blocks(
+    req: &SynthesizeRequest,
+    upgraded_objective: &str,
+    refinement_note: Option<&str>,
+) -> Vec<PromptBlock> {
     let defaults = VideoBrief {
         dimension: "3D CGI".to_string(),
         visual_style: "Photorealistic Cinema".to_string(),
-        color_palette: "High-Contrast Teal & Warm Key".to_string(),
+        color_palette: "Teal & Orange".to_string(),
         lighting_mood: "Volumetric Fog & Rim Light".to_string(),
-        what_happens: upgraded_objective.to_string(),
-        camera_motion: "Slow Dolly-In with Controlled Tracking".to_string(),
+        what_happens: strip_trailing_punct(upgraded_objective).to_string(),
+        camera_motion: "Slow Dolly-In".to_string(),
         aspect_ratio: "16:9".to_string(),
         duration: "15s".to_string(),
         fps_pacing: "24fps Cinema".to_string(),
-        audio_direction: "Cinematic Score + Diegetic Foley".to_string(),
+        audio_direction: "Cinematic Score + Foley".to_string(),
         has_storyboard: false,
         auto_generate_storyboard: true,
         storyboard_shots: Vec::new(),
@@ -866,7 +951,7 @@ fn build_video_direction_block(req: &SynthesizeRequest, upgraded_objective: &str
         if val.trim().is_empty() {
             fallback.to_string()
         } else {
-            val.trim().to_string()
+            strip_trailing_punct(val).to_string()
         }
     };
 
@@ -874,30 +959,26 @@ fn build_video_direction_block(req: &SynthesizeRequest, upgraded_objective: &str
     let style = pick(&vb.visual_style, &defaults.visual_style);
     let colors = pick(&vb.color_palette, &defaults.color_palette);
     let lighting = pick(&vb.lighting_mood, &defaults.lighting_mood);
-    let action = pick(&vb.what_happens, upgraded_objective);
+    let action = pick(&vb.what_happens, strip_trailing_punct(upgraded_objective));
     let camera = pick(&vb.camera_motion, &defaults.camera_motion);
     let aspect = pick(&vb.aspect_ratio, &defaults.aspect_ratio);
     let duration = pick(&vb.duration, &defaults.duration);
     let fps = pick(&vb.fps_pacing, &defaults.fps_pacing);
     let audio = pick(&vb.audio_direction, &defaults.audio_direction);
 
-    let mut out = String::new();
-    let _ = writeln!(out, "## Visual Format, Dimension & Style");
-    let _ = writeln!(out, "- **Dimension / Pipeline:** {dimension}");
-    let _ = writeln!(out, "- **Visual Style:** {style}");
-    let _ = writeln!(
-        out,
-        "- **Format & Pacing:** {aspect} aspect ratio · {duration} total runtime · {fps}"
+    // 01 Ready-to-paste natural language prompt ("Create a ...")
+    let mut main_prompt = format!(
+        "Create a {duration} {dimension} {style} video in {aspect} framing at {fps}. \
+Open with a smooth {camera} camera movement capturing {action}. \
+Render every environment detail, surface shader, and atmosphere in a cohesive {colors} color palette with {lighting}, highlighting realistic motion physics and depth of field. \
+Pair the visuals seamlessly with {audio}, carrying motion forward cleanly into a steady final hero frame."
     );
-    let _ = writeln!(out, "\n## Color Script & Lighting Mood");
-    let _ = writeln!(out, "- **Color Palette:** {colors}");
-    let _ = writeln!(out, "- **Lighting Contrast & Atmosphere:** {lighting}");
-    let _ = writeln!(out, "\n## Action Choreography & Camera Direction (What Happens)");
-    let _ = writeln!(out, "- **Narrative / Visual Action:** {action}");
-    let _ = writeln!(out, "- **Camera Motion & Lens Path:** {camera}");
-    let _ = writeln!(out, "- **Audio & Foley Direction:** {audio}");
+    if let Some(ref_note) = refinement_note {
+        let _ = write!(main_prompt, " Refinement focus: {}.", strip_trailing_punct(ref_note));
+    }
 
-    let _ = writeln!(out, "\n## Storyboard / Shot-by-Shot Breakdown");
+    // 02 Pasteable shot-by-shot prompts
+    let mut shots_buf = String::new();
     let non_empty_shots: Vec<_> = vb
         .storyboard_shots
         .iter()
@@ -905,6 +986,7 @@ fn build_video_direction_block(req: &SynthesizeRequest, upgraded_objective: &str
         .collect();
 
     if vb.has_storyboard && !non_empty_shots.is_empty() {
+        let _ = writeln!(shots_buf, "Follow this exact shot progression:");
         for (idx, shot) in non_empty_shots.iter().enumerate() {
             let ts = if shot.timestamp.trim().is_empty() {
                 format!("Beat {:02}", idx + 1)
@@ -914,35 +996,66 @@ fn build_video_direction_block(req: &SynthesizeRequest, upgraded_objective: &str
             let cam = if shot.camera_transition.trim().is_empty() {
                 camera.as_str()
             } else {
-                shot.camera_transition.trim()
+                strip_trailing_punct(&shot.camera_transition)
             };
             let _ = writeln!(
-                out,
-                "- **Shot {:02} [{ts}]**: {} — *Camera / Transition:* {cam}",
+                shots_buf,
+                "- Shot {:02} [{ts}]: {}, captured with {cam}.",
                 idx + 1,
-                shot.visual_action.trim()
+                strip_trailing_punct(&shot.visual_action)
             );
         }
     } else {
+        let _ = writeln!(shots_buf, "Use this 4-beat continuous shot progression:");
         let _ = writeln!(
-            out,
-            "- **Beat 01 [Opening Hook · Wide Establishing]**: Reveal the {dimension} world rendered in {style} with {colors} palette and {lighting}. Establish spatial scale and subject silhouette via {camera}."
+            shots_buf,
+            "- Shot 01 (Opening Hook): Wide establishing view in {dimension} {style} styled in {colors} with {lighting}; glide smoothly via {camera}."
         );
         let _ = writeln!(
-            out,
-            "- **Beat 02 [Action Escalation · Medium Tracking]**: Focus tightly on the primary sequence — {action} — maintaining momentum and eye-line continuity."
+            shots_buf,
+            "- Shot 02 (Action Escalation): Push smoothly into medium tracking framing as {action} unfolds with crisp physical momentum."
         );
         let _ = writeln!(
-            out,
-            "- **Beat 03 [Hero Climax · Close-Up Peak]**: Emphasize key micro-details, texture response, and peak emotional/kinetic payoff synced to {audio} with a match-on-action transition."
+            shots_buf,
+            "- Shot 03 (Hero Climax): Tight close-up highlighting material textures, eye-line focus, and peak kinetic motion synced to {audio}."
         );
         let _ = writeln!(
-            out,
-            "- **Beat 04 [Resolve / End Frame · Controlled Hold]**: Settle camera motion smoothly into a clean high-impact hero composition calibrated for {aspect} ({duration} @ {fps})."
+            shots_buf,
+            "- Shot 04 (Resolve): Settle smoothly onto a composed, balanced end frame framed for {aspect} ({duration} total)."
         );
     }
 
-    out.trim().to_string()
+    // 03 Positive Continuity Directives
+    let continuity_buf = format!(
+        "Visual Continuity:\n\
+- Preserve identical subject design, proportions, lighting direction, and {colors} grading across all shots.\n\
+- Keep camera motion stabilized and fluid with natural depth of field.\n\
+- Format any spoken dialogue after a colon without on-screen caption text boxes."
+    );
+
+    vec![
+        PromptBlock {
+            id: "video_prompt".to_string(),
+            index: "01".to_string(),
+            title: "VIDEO PROMPT".to_string(),
+            content: main_prompt.trim().to_string(),
+            enabled: true,
+        },
+        PromptBlock {
+            id: "video_storyboard".to_string(),
+            index: "02".to_string(),
+            title: "STORYBOARD SHOTS".to_string(),
+            content: shots_buf.trim().to_string(),
+            enabled: true,
+        },
+        PromptBlock {
+            id: "video_continuity".to_string(),
+            index: "03".to_string(),
+            title: "STYLE & CONTINUITY".to_string(),
+            content: continuity_buf,
+            enabled: true,
+        },
+    ]
 }
 
 fn target_mode_label(mode: &str) -> &'static str {
@@ -1079,12 +1192,56 @@ mod tests {
             &skills[..2],
             &HashSet::new(),
         );
-        assert!(prompt.contains("## Visual Format, Dimension & Style"));
-        assert!(prompt.contains("3D CGI"));
-        assert!(prompt.contains("## Color Script & Lighting Mood"));
+        assert!(prompt.starts_with("Create a 15s 3D CGI Unreal Engine 5 video"));
         assert!(prompt.contains("Neon Cyberpunk"));
-        assert!(prompt.contains("## Storyboard / Shot-by-Shot Breakdown"));
         assert!(prompt.contains("Shot 01 [00:00-00:05]"));
         assert!(prompt.contains("hydraulic hiss"));
+        assert!(!prompt.contains("## Visual Format, Dimension & Style"));
+    }
+
+    #[test]
+    fn synthesizes_claude_xml_prompt_with_game_brief() {
+        let req = SynthesizeRequest {
+            transcript: "Build a snappy melee combat parry system".to_string(),
+            target_ai: "claude".to_string(),
+            enable_web_research: false,
+            game_brief: Some(GameBrief {
+                game_title_or_concept: "Dark fantasy boss-rush action game".to_string(),
+                genre: "3rd-Person Action / Soulslike".to_string(),
+                perspective_camera: "3rd-Person Over-Shoulder".to_string(),
+                engine_stack: "Unreal Engine 5 (C++)".to_string(),
+                core_loop: "Read boss telegraphs, deflect attacks, break posture".to_string(),
+                core_features: vec!["Melee Parrying".to_string(), "Hitstop".to_string()],
+                feel_target: "Snappy & Frame-Exact".to_string(),
+                platform_perf: "PC · Locked 60 FPS".to_string(),
+            }),
+            ..Default::default()
+        };
+        let skills = pstack::builtin_skills();
+        let matched = domains::classify_domains(&req.transcript, None);
+        let packs: Vec<&DomainPack> = matched.iter().map(|(d, _)| *d).collect();
+        let intent = IntentAnalysis {
+            detected_domain: packs[0].name.to_string(),
+            inferred_complexity: 4,
+            ..Default::default()
+        };
+        let prompt = assemble_master_prompt(
+            &req,
+            &intent,
+            &req.transcript,
+            None,
+            &packs,
+            None,
+            &[],
+            &[],
+            None,
+            &skills[..2],
+            &HashSet::new(),
+        );
+        assert!(prompt.contains("<role>"));
+        assert!(prompt.contains("<game_context>"));
+        assert!(prompt.contains("Dark fantasy boss-rush action game"));
+        assert!(prompt.contains("Unreal Engine 5 (C++)"));
+        assert!(prompt.contains("<verification>"));
     }
 }

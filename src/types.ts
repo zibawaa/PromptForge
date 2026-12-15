@@ -7,6 +7,15 @@ export type TargetMode =
   | "creative_visual"
   | "video_production";
 
+export type TargetAi =
+  | "claude"
+  | "chatgpt"
+  | "gemini"
+  | "deepseek"
+  | "kimi"
+  | "video_ai"
+  | "other";
+
 export interface AppSettings {
   whisper_engine: WhisperEngine | string;
   whisper_model: WhisperModelId | string;
@@ -126,6 +135,17 @@ export interface LiveTranscriptEvent {
   text: string;
 }
 
+export interface GameBrief {
+  game_title_or_concept: string;
+  genre: string;
+  perspective_camera: string;
+  engine_stack: string;
+  core_loop: string;
+  core_features: string[];
+  feel_target: string;
+  platform_perf: string;
+}
+
 export interface StoryboardShot {
   timestamp: string;
   visual_action: string;
@@ -161,6 +181,8 @@ export interface SynthesizeRequest {
   refinement_instruction: string | null;
   previous_prompt: string | null;
   video_brief?: VideoBrief | null;
+  target_ai?: TargetAi | string;
+  game_brief?: GameBrief | null;
 }
 
 export interface PromptBlock {

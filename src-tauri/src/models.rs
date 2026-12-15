@@ -160,6 +160,8 @@ pub struct SynthesizeRequest {
     pub refinement_instruction: Option<String>,
     pub previous_prompt: Option<String>,
     pub video_brief: Option<VideoBrief>,
+    pub target_ai: String,
+    pub game_brief: Option<GameBrief>,
 }
 
 impl Default for SynthesizeRequest {
@@ -177,6 +179,8 @@ impl Default for SynthesizeRequest {
             refinement_instruction: None,
             previous_prompt: None,
             video_brief: None,
+            target_ai: "other".to_string(),
+            game_brief: None,
         }
     }
 }
@@ -456,6 +460,19 @@ pub struct WhisperDownloadProgress {
     pub downloaded_bytes: u64,
     pub total_bytes: u64,
     pub percent: u8,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct GameBrief {
+    pub game_title_or_concept: String,
+    pub genre: String,
+    pub perspective_camera: String,
+    pub engine_stack: String,
+    pub core_loop: String,
+    pub core_features: Vec<String>,
+    pub feel_target: String,
+    pub platform_perf: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
