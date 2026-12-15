@@ -26,7 +26,7 @@ jobs:
         include:
           - label: windows-x64
             os: windows-latest
-            rust_target: ""
+            rust_target: x86_64-pc-windows-msvc
             bundles: nsis
             artifact_name: bundle-windows-x64
             upload_paths: |
@@ -47,7 +47,7 @@ jobs:
               src-tauri/target/x86_64-apple-darwin/release/bundle/dmg/*.dmg
           - label: linux-x64
             os: ubuntu-22.04
-            rust_target: ""
+            rust_target: x86_64-unknown-linux-gnu
             bundles: deb,rpm,appimage
             artifact_name: bundle-linux-x64
             upload_paths: |
@@ -133,7 +133,7 @@ jobs:
 
       - name: Sign Windows installer via Azure Trusted Signing (if configured)
         if: matrix.os == 'windows-latest' && (steps.sign_check.outputs.azure == 'True' || steps.sign_check.outputs.azure == 'true')
-        uses: azure/trusted-signing-action@v0.5.8
+        uses: azure/trusted-signing-action@v0.5.11
         with:
           azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
