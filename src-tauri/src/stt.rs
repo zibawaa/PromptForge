@@ -198,6 +198,12 @@ fn select_candle_device(prefer_gpu: bool) -> Device {
             return dev;
         }
     }
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    if prefer_gpu {
+        if let Ok(dev) = Device::new_metal(0) {
+            return dev;
+        }
+    }
     let _ = prefer_gpu;
     Device::Cpu
 }
@@ -258,17 +264,27 @@ pub fn detect_hardware_accel() -> HardwareAccelStatus {
         .unwrap_or(false);
 
     let cuda_compiled = cfg!(feature = "cuda");
-    let active_backend = if cuda_compiled && gpu_name.is_some() {
+    let metal_compiled = cfg!(all(target_os = "macos", target_arch = "aarch64"));
+    let resolved_gpu_name = if metal_compiled {
+        Some("Apple Silicon GPU (Metal)".to_string())
+    } else {
+        gpu_name
+    };
+    let active_backend = if metal_compiled {
+        "Candle Metal GPU + Accelerate (Apple Silicon)".to_string()
+    } else if cfg!(target_os = "macos") {
+        "Candle Accelerate CPU (macOS)".to_string()
+    } else if cuda_compiled && resolved_gpu_name.is_some() {
         "Candle CUDA GPU".to_string()
-    } else if faster_whisper_available && gpu_name.is_some() {
+    } else if faster_whisper_available && resolved_gpu_name.is_some() {
         "RTX Ready (faster-whisper CUDA / Built-in Optimized CPU)".to_string()
     } else {
         "Built-in Optimized CPU".to_string()
     };
 
     HardwareAccelStatus {
-        gpu_name,
-        cuda_compiled,
+        gpu_name: resolved_gpu_name,
+        cuda_compiled: cuda_compiled || metal_compiled,
         faster_whisper_available,
         active_backend,
     }

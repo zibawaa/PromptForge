@@ -35,6 +35,8 @@ pub struct AppSettings {
     pub terms_accepted_version: String,
     pub terms_accepted_at: Option<String>,
     pub client_install_id: String,
+    pub auto_scrub_secrets: bool,
+    pub minimize_to_tray_on_close: bool,
 }
 
 impl Default for AppSettings {
@@ -70,6 +72,8 @@ impl Default for AppSettings {
             terms_accepted_version: String::new(),
             terms_accepted_at: None,
             client_install_id: String::new(),
+            auto_scrub_secrets: true,
+            minimize_to_tray_on_close: true,
         }
     }
 }
@@ -184,6 +188,10 @@ pub struct SynthesizeRequest {
     pub target_ai: String,
     pub game_brief: Option<GameBrief>,
     pub web_brief: Option<WebBrief>,
+    pub presentation_brief: Option<PresentationBrief>,
+    pub bug_brief: Option<BugBrief>,
+    pub context_attachments: Vec<ContextAttachment>,
+    pub correction_feedback: Option<String>,
     pub domain_override: Option<String>,
     pub accepted_suggestion_ids: Vec<String>,
     pub dismissed_suggestion_ids: Vec<String>,
@@ -207,6 +215,10 @@ impl Default for SynthesizeRequest {
             target_ai: "other".to_string(),
             game_brief: None,
             web_brief: None,
+            presentation_brief: None,
+            bug_brief: None,
+            context_attachments: Vec::new(),
+            correction_feedback: None,
             domain_override: None,
             accepted_suggestion_ids: Vec::new(),
             dismissed_suggestion_ids: Vec::new(),
@@ -290,6 +302,8 @@ pub struct SynthesizeResult {
     pub wording_upgrades: Vec<WordingUpgrade>,
     pub dictionary_matches: Vec<DictionaryMatch>,
     pub completeness: Option<CompletenessReport>,
+    pub lint_report: Option<LintReport>,
+    pub scrub_report: Option<ScrubReport>,
     pub master_prompt: String,
     pub poteto_wrapped_prompt: String,
     pub upgrade_summary: Vec<String>,
@@ -640,4 +654,118 @@ pub struct PromptTelemetryPayload {
     pub speech_repairs: Vec<SpeechRepairItem>,
     pub specificity_score: u8,
     pub outcome: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct ScrubFinding {
+    pub category: String,
+    pub count: usize,
+    pub preview: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct ScrubReport {
+    pub had_secrets: bool,
+    pub total_redactions: usize,
+    pub findings: Vec<ScrubFinding>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct ContextAttachment {
+    pub id: String,
+    pub name: String,
+    pub kind: String, // "transcript" | "error_log" | "code" | "document"
+    pub condensed_content: String,
+    pub summary: String,
+    pub original_chars: usize,
+    pub word_count: usize,
+    pub token_estimate: usize,
+    pub redacted_secrets: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct LintIssue {
+    pub id: String,
+    pub severity: String, // "warning" | "info"
+    pub title: String,
+    pub detail: String,
+    pub resolution_hint: String,
+    pub conflict_terms: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct LintReport {
+    pub input_tokens: usize,
+    pub prompt_tokens: usize,
+    pub prompt_chars: usize,
+    pub target_ai: String,
+    pub budget_tier: String, // "COMPACT" | "BALANCED" | "DETAILED" | "HEAVY"
+    pub issues: Vec<LintIssue>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct PresentationBrief {
+    pub deck_format: String,
+    pub slide_count: String,
+    pub audience: String,
+    pub visual_style: String,
+    pub narrative_arc: String,
+    pub required_assets: Vec<String>,
+    pub anti_ai_guardrails: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct BugBrief {
+    pub issue_type: String,
+    pub expected_behavior: String,
+    pub actual_behavior: String,
+    pub repro_steps: String,
+    pub error_or_stack_trace: String,
+    pub fix_target: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct VoiceMacro {
+    pub id: String,
+    pub name: String,
+    pub trigger_phrase: String,
+    pub target_ai: Option<String>,
+    pub target_mode: Option<String>,
+    pub engine_profile_id: Option<String>,
+    pub open_brief: Option<String>, // "game" | "web" | "video" | "presentation" | "bug"
+    pub extra_keywords: Vec<String>,
+    pub is_builtin: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct MatchedVoiceMacro {
+    pub macro_id: String,
+    pub name: String,
+    pub trigger_phrase: String,
+    pub target_ai: Option<String>,
+    pub target_mode: Option<String>,
+    pub engine_profile_id: Option<String>,
+    pub open_brief: Option<String>,
+    pub extra_keywords: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct UpdateStatus {
+    pub current_version: String,
+    pub latest_version: String,
+    pub update_available: bool,
+    pub can_auto_install: bool,
+    pub release_notes: String,
+    pub download_url: String,
+    pub message: String,
 }

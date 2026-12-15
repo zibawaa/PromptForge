@@ -8,16 +8,17 @@ Turn rough, stuttered speech or plain ideas into high-precision, practitioner-gr
 
 ---
 
-## Multi-OS Release Downloads (`v0.1.0`)
+## Multi-OS Release Downloads (`v0.2.0`)
 
 | OS | Package | Notes |
 | --- | --- | --- |
-| Windows 10 / 11 (`x64`) | [`PromptForge_0.1.0_x64-setup.exe`](https://github.com/zibawaa/PromptForge/releases/latest/download/PromptForge_0.1.0_x64-setup.exe) | NSIS installer (WebView2) |
-| macOS Apple Silicon (`M1–M4`) | [`PromptForge_0.1.0_aarch64.dmg`](https://github.com/zibawaa/PromptForge/releases/latest/download/PromptForge_0.1.0_aarch64.dmg) | Universal mic/Apple Events entitlements |
-| macOS Intel (`x64`) | [`PromptForge_0.1.0_x64.dmg`](https://github.com/zibawaa/PromptForge/releases/latest/download/PromptForge_0.1.0_x64.dmg) | Intel x86_64 `.dmg` |
-| Linux (`x64` Portable) | [`PromptForge_0.1.0_amd64.AppImage`](https://github.com/zibawaa/PromptForge/releases/latest/download/PromptForge_0.1.0_amd64.AppImage) | `chmod +x` and run directly |
-| Linux (Debian / Ubuntu) | [`PromptForge_0.1.0_amd64.deb`](https://github.com/zibawaa/PromptForge/releases/latest/download/PromptForge_0.1.0_amd64.deb) | `sudo apt install ./PromptForge_0.1.0_amd64.deb` |
-| Linux (Fedora / RHEL) | [`PromptForge-0.1.0-1.x86_64.rpm`](https://github.com/zibawaa/PromptForge/releases/latest) | `.rpm` package on Releases |
+| Windows 10 / 11 (`x64`) | [`PromptForge_0.2.0_x64-setup.exe`](https://github.com/zibawaa/PromptForge/releases/latest/download/PromptForge_0.2.0_x64-setup.exe) | NSIS installer + signed in-app auto-updates |
+| macOS Apple Silicon (`M1–M4`) | [`PromptForge_0.2.0_aarch64.dmg`](https://github.com/zibawaa/PromptForge/releases/latest/download/PromptForge_0.2.0_aarch64.dmg) | Native **Metal GPU + Accelerate** Whisper + signed auto-updates |
+| macOS Intel (`x64`) | [`PromptForge_0.2.0_x64.dmg`](https://github.com/zibawaa/PromptForge/releases/latest/download/PromptForge_0.2.0_x64.dmg) | Accelerate CPU Whisper + signed auto-updates |
+| Linux (`x64` Portable) | [`PromptForge_0.2.0_amd64.AppImage`](https://github.com/zibawaa/PromptForge/releases/latest/download/PromptForge_0.2.0_amd64.AppImage) | `chmod +x` + signed in-app auto-updates |
+| Linux (Debian / Ubuntu) | [`PromptForge_0.2.0_amd64.deb`](https://github.com/zibawaa/PromptForge/releases/latest/download/PromptForge_0.2.0_amd64.deb) | `sudo apt install ./PromptForge_0.2.0_amd64.deb` |
+| Linux (Fedora / RHEL) | [`PromptForge-0.2.0-1.x86_64.rpm`](https://github.com/zibawaa/PromptForge/releases/latest) | `.rpm` package on Releases |
+| Signed Updater Manifest | [`latest.json`](https://github.com/zibawaa/PromptForge/releases/latest/download/latest.json) | Cryptographically verified Minisign auto-updater feed |
 | Verification | [`SHA256SUMS.txt`](https://github.com/zibawaa/PromptForge/releases/latest/download/SHA256SUMS.txt) | SHA-256 checksums for all platforms |
 
 > **macOS / Linux Quick Tip:** Unsigned community builds on macOS may require `xattr -cr /Applications/PromptForge.app` (or right-click → Open) on first launch. On Linux, Mini-HUD auto-paste uses `wtype` (Wayland) or `xdotool` (X11) with full clipboard fallback.
@@ -69,13 +70,17 @@ When you describe a trailer, animation, commercial, cutscene, or video prompt—
 - **Prompt Science Engine:** Uses U-shaped attention bookending (goal at top, constraints + adversarial edge-case counterexamples + binary Done Gate at bottom), prompt completeness rubric (`MISSING SLOTS` 1-click chips), affirmative constraint rewriting, and lens-grounded timestamped cinematography for video prompts.
 - **Zero-Key Web Research (Optional):** Queries public search snippets for domain-specific terminology when enabled.
 
-### 8. Floating Mini-HUD & Auto-Paste (`Ctrl+Shift+Space` / `Cmd+Shift+Space`)
-- Summon a compact `640x128` always-on-top monochrome voice bar over any IDE or editor with `Ctrl+Shift+Space` (`Cmd+Shift+Space` on macOS), dictate an idea, and auto-paste the synthesized master prompt directly at your cursor.
+### 8. System Tray / Menu Bar, Floating Mini-HUD, Voice Macros & Signed Auto-Updater
+- **System Tray / Menu Bar Mode:** Closing Studio hides PromptForge cleanly into the tray/menu bar so `Ctrl+Shift+Space` (`Cmd+Shift+Space` on macOS) summons the always-on-top Mini-HUD instantly with cross-OS auto-paste.
+- **Voice Macros & Project Triggers:** Define spoken triggers in Settings (e.g., `"for my roblox game"`) that automatically switch Engine Profile, Target AI, Brief, and domain keywords.
+- **Signed In-App Auto-Updater:** Checks cryptographically verified `latest.json` releases directly inside the app and installs updates in one click.
 
-### 9. Private Adaptive Memory, Edit-Diff Mining & Thompson-Sampling Bandits
-- Keeps user prompts strictly private — there is **no public prompt gallery/Hub** in the app, and client database read access to `community_prompts` is revoked at the Postgres RLS & GRANT level so other users can never read your prompts.
-- Learns passively from inline prompt/transcript edits (longest-common-subsequence Edit-Diff extraction), accepted popups, precision swaps, copies, and `WORKED`/`FAILED` feedback via domain-scoped Thompson sampling (`Beta(alpha, beta)` draws) and private Settings → Adaptive Memory rules (`Export` / `Import` / `Teach`).
-- Writes anonymized learning rules & telemetry exclusively through the hardened, rate-limited `hub-ingest` Supabase Edge Function (`supabase/schema.sql`).
+### 9. Local Secret Scrubber, Drag-and-Drop Attachments, Contradiction Linter & Follow-Up Correction Mode
+- **Local Secret & PII Scrubber:** Automatically redacts accidental API keys (`sk-...`, `ghp_...`, `AKIA...`), JWTs, passwords, emails, and private IPs before prompt output, history, or private telemetry.
+- **Drag-and-Drop Context Attachments (`.srt`, `.vtt`, `.log`, `.txt`, `.md`, Code):** Drop Clipchamp/YouTube transcripts, crash logs, or code files into Studio for automatic local condensation and token-bounded grounding.
+- **Contradiction & Token-Budget Linter + 5 Brief Builders:** Estimates tokens per Target AI, flags conflicting requirements with 1-click resolution, and provides dedicated interactive briefs for Game Dev, Web Design, Video Director, **Presentations/Decks**, and **Bug/Perf Triage**.
+- **Follow-Up / Fix AI Output Mode:** Paste a bad AI response or error trace to forge a surgical delta correction prompt that locks prior invariants instead of letting the AI rewrite working code.
+- **Private Adaptive Memory (Zero Public Prompt Gallery):** Client read access to `community_prompts` is revoked at the Postgres RLS & GRANT level; local adaptive memory stays private in Settings.
 
 ---
 

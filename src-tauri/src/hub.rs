@@ -11,7 +11,7 @@ use crate::models::{
     BanditArm, HubPrompt, HubPublishRequest, HubStatus, HubSyncSummary, LearnedPhrasePair,
     PromptTelemetryPayload,
 };
-use crate::storage;
+use crate::{scrubber, storage};
 
 #[cfg(test)]
 const HUB_SCHEMA_SQL: &str = include_str!("../../supabase/schema.sql");
@@ -230,41 +230,43 @@ pub async fn publish_prompt(
     req: &HubPublishRequest,
 ) -> Result<HubPrompt, String> {
     let (base, key) = resolve_hub_config(url, anon_key)?;
-    let clean_title = sanitize_metadata_field(&req.title, 160);
+    let mut scrubbed_req = req.clone();
+    let _ = scrubber::scrub_publish_request(&mut scrubbed_req);
+    let clean_title = sanitize_metadata_field(&scrubbed_req.title, 160);
     if clean_title.chars().count() < 3 {
         return Err("Title must be at least 3 characters.".to_string());
     }
-    let clean_prompt = req.master_prompt.trim();
+    let clean_prompt = scrubbed_req.master_prompt.trim();
     if clean_prompt.chars().count() < 20 {
         return Err("Master prompt must be at least 20 characters before publishing.".to_string());
     }
 
     let clean_domain = {
-        let s = sanitize_metadata_field(&req.domain, 64);
+        let s = sanitize_metadata_field(&scrubbed_req.domain, 64);
         if s.is_empty() {
             "general".to_string()
         } else {
             s
         }
     };
-    let clean_sub_domain = sanitize_metadata_field(&req.sub_domain, 64);
+    let clean_sub_domain = sanitize_metadata_field(&scrubbed_req.sub_domain, 64);
     let clean_target_mode = {
-        let s = sanitize_metadata_field(&req.target_mode, 64);
+        let s = sanitize_metadata_field(&scrubbed_req.target_mode, 64);
         if s.is_empty() {
             "coding_agent".to_string()
         } else {
             s
         }
     };
-    let author = req
+    let author = scrubbed_req
         .author_handle
         .as_deref()
         .map(|s| sanitize_metadata_field(s, 64))
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| "anonymous".to_string());
-    let clean_tags = sanitize_metadata_vec(&req.tags, 24, 64);
-    let clean_techniques = sanitize_metadata_vec(&req.techniques, 24, 96);
-    let clean_skills = sanitize_metadata_vec(&req.skills_used, 24, 80);
+    let clean_tags = sanitize_metadata_vec(&scrubbed_req.tags, 24, 64);
+    let clean_techniques = sanitize_metadata_vec(&scrubbed_req.techniques, 24, 96);
+    let clean_skills = sanitize_metadata_vec(&scrubbed_req.skills_used, 24, 80);
     let install_id = resolve_client_install_id();
 
     let payload = IngestPublishPayload {
@@ -273,13 +275,13 @@ pub async fn publish_prompt(
         title: &clean_title,
         domain: &clean_domain,
         sub_domain: &clean_sub_domain,
-        complexity: req.complexity.clamp(1, 5),
+        complexity: scrubbed_req.complexity.clamp(1, 5),
         target_mode: &clean_target_mode,
         master_prompt: clean_prompt,
         tags: &clean_tags,
         techniques: &clean_techniques,
         skills_used: &clean_skills,
-        specificity_score: req.specificity_score.min(100),
+        specificity_score: scrubbed_req.specificity_score.min(100),
         author_handle: &author,
     };
 
@@ -459,10 +461,12 @@ pub async fn send_prompt_telemetry(
     payload: &PromptTelemetryPayload,
 ) -> Result<(), String> {
     let (base, key) = resolve_hub_config(url, anon_key)?;
+    let mut safe_payload = payload.clone();
+    let _ = scrubber::scrub_telemetry(&mut safe_payload);
     let client = build_client()?;
     let wrapped = IngestTelemetryPayload {
         action: "record_telemetry",
-        payload,
+        payload: &safe_payload,
     };
     let resp = post_hub_ingest(&client, &base, &key, &wrapped).await?;
 
@@ -477,8 +481,9 @@ pub async fn send_prompt_telemetry(
 pub async fn record_or_queue_telemetry(
     url: &str,
     anon_key: &str,
-    payload: PromptTelemetryPayload,
+    mut payload: PromptTelemetryPayload,
 ) {
+    let _ = scrubber::scrub_telemetry(&mut payload);
     if send_prompt_telemetry(url, anon_key, &payload).await.is_err() {
         let mut queue = storage::load_pending_telemetry();
         queue.push(payload);
@@ -505,7 +510,8 @@ pub async fn flush_pending_telemetry(url: &str, anon_key: &str) -> Result<usize,
     Ok(flushed)
 }
 
-pub async fn record_or_queue_prompt(url: &str, anon_key: &str, req: HubPublishRequest) {
+pub async fn record_or_queue_prompt(url: &str, anon_key: &str, mut req: HubPublishRequest) {
+    let _ = scrubber::scrub_publish_request(&mut req);
     if publish_prompt(url, anon_key, &req).await.is_err() {
         let mut queue = storage::load_pending_prompts();
         if !queue
@@ -545,8 +551,13 @@ pub async fn push_single_learning(
     replacement: &str,
     domain: &str,
 ) -> Result<(), String> {
-    let t = trigger.trim();
-    let r = replacement.trim();
+    let (clean_t_owned, rt) = scrubber::scrub_text(trigger);
+    let (clean_r_owned, rr) = scrubber::scrub_text(replacement);
+    if rt.had_secrets || rr.had_secrets {
+        return Ok(());
+    }
+    let t = clean_t_owned.trim();
+    let r = clean_r_owned.trim();
     let t_len = t.chars().count();
     let r_len = r.chars().count();
     if t_len < 2

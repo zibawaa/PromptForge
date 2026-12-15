@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use crate::models::{
     AppSettings, EngineProfile, HubPublishRequest, MemoryStore, PromptTelemetryPayload,
-    PstackSkill, ShorthandEntry, StudioRecipe, SynthesizeResult,
+    PstackSkill, ShorthandEntry, StudioRecipe, SynthesizeResult, VoiceMacro,
 };
 
 const MAX_HISTORY_ITEMS: usize = 50;
@@ -325,4 +325,33 @@ pub fn save_pending_prompts(items: &[HubPublishRequest]) -> Result<(), String> {
         items
     };
     write_json_atomic(&config_dir().join("pending_prompts.json"), &slice)
+}
+
+pub fn load_voice_macros() -> Vec<VoiceMacro> {
+    let path = config_dir().join("voice_macros.json");
+    if !path.exists() {
+        return crate::macros::default_voice_macros();
+    }
+    read_json_or_default(&path)
+}
+
+pub fn upsert_voice_macro(entry: VoiceMacro) -> Result<Vec<VoiceMacro>, String> {
+    let mut list = load_voice_macros();
+    if let Some(existing) = list
+        .iter_mut()
+        .find(|m| m.id == entry.id || m.trigger_phrase.eq_ignore_ascii_case(&entry.trigger_phrase))
+    {
+        *existing = entry;
+    } else {
+        list.push(entry);
+    }
+    write_json_atomic(&config_dir().join("voice_macros.json"), &list)?;
+    Ok(list)
+}
+
+pub fn delete_voice_macro(id: &str) -> Result<Vec<VoiceMacro>, String> {
+    let mut list = load_voice_macros();
+    list.retain(|m| m.id != id);
+    write_json_atomic(&config_dir().join("voice_macros.json"), &list)?;
+    Ok(list)
 }

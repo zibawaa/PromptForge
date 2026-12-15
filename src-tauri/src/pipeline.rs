@@ -7,14 +7,14 @@ use uuid::Uuid;
 
 use crate::domains::{self, DomainPack};
 use crate::models::{
-    AppSettings, CompletenessReport, DictionaryMatch, EngineProfile, GameBrief, IntentAnalysis,
-    MemoryStore, MissingSlot, PipelineProgress, PromptBlock, PstackSkill, QualityPillar,
-    RecommendedGitHubSkill, ResearchBrief, SkillEvaluation, SynthesizeRequest, SynthesizeResult,
-    VideoBrief, WebBrief, WordingUpgrade,
+    AppSettings, BugBrief, CompletenessReport, ContextAttachment, DictionaryMatch, EngineProfile,
+    GameBrief, IntentAnalysis, MemoryStore, MissingSlot, PipelineProgress, PresentationBrief,
+    PromptBlock, PstackSkill, QualityPillar, RecommendedGitHubSkill, ResearchBrief,
+    SkillEvaluation, SynthesizeRequest, SynthesizeResult, VideoBrief, WebBrief, WordingUpgrade,
 };
 use crate::{
-    dictionary, github_skills, llm_profiles, memory, pstack, repair, research, scanner, storage,
-    suggestions, wording,
+    attachments, dictionary, github_skills, linter, llm_profiles, memory, pstack, repair, research,
+    scanner, scrubber, storage, suggestions, wording,
 };
 
 fn emit_progress(app: &AppHandle, stage: &str, label: &str, detail: &str, percent: u8) {
@@ -36,12 +36,48 @@ pub async fn synthesize_prompt(
     profiles: &[EngineProfile],
     all_skills: &[PstackSkill],
 ) -> Result<SynthesizeResult, String> {
-    let raw_transcript = req.transcript.trim();
-    if raw_transcript.is_empty() {
+    let raw_input = req.transcript.trim();
+    if raw_input.is_empty() {
         return Err("Spoken or typed idea cannot be empty.".to_string());
     }
 
+    let (scrubbed_input, mut scrub_report) = scrubber::scrub_text(raw_input);
+    let raw_transcript = if settings.auto_scrub_secrets && scrub_report.had_secrets {
+        scrubbed_input.as_str()
+    } else {
+        raw_input
+    };
+
     let mut req_mut = req.clone();
+    req_mut.transcript = raw_transcript.to_string();
+    if let Some(ref mut corr) = req_mut.correction_feedback {
+        let (clean_corr, corr_scrub) = scrubber::scrub_text(corr);
+        if corr_scrub.had_secrets {
+            scrub_report.had_secrets = true;
+            scrub_report.total_redactions += corr_scrub.total_redactions;
+            scrub_report.findings.extend(corr_scrub.findings);
+            if settings.auto_scrub_secrets {
+                *corr = clean_corr;
+            }
+        }
+    }
+    if let Some(ref mut bb) = req_mut.bug_brief {
+        let (clean_err, err_scrub) = scrubber::scrub_text(&bb.error_or_stack_trace);
+        if err_scrub.had_secrets {
+            scrub_report.had_secrets = true;
+            scrub_report.total_redactions += err_scrub.total_redactions;
+            scrub_report.findings.extend(err_scrub.findings);
+            if settings.auto_scrub_secrets {
+                bb.error_or_stack_trace = clean_err;
+            }
+        }
+    }
+    for att in &req_mut.context_attachments {
+        if att.redacted_secrets > 0 {
+            scrub_report.had_secrets = true;
+            scrub_report.total_redactions += att.redacted_secrets;
+        }
+    }
     let active_profile = req_mut
         .engine_profile_id
         .as_deref()
@@ -92,7 +128,14 @@ pub async fn synthesize_prompt(
     let is_video_mode = req_mut.target_mode == "video_production" || req_mut.video_brief.is_some();
     let is_web_mode =
         !is_video_mode && (req_mut.target_mode == "web_design" || req_mut.web_brief.is_some());
-    let is_pres_mode = !is_video_mode && !is_web_mode && req_mut.target_mode == "presentation";
+    let is_pres_mode = !is_video_mode
+        && !is_web_mode
+        && (req_mut.target_mode == "presentation"
+            || req_mut.presentation_brief.as_ref().is_some_and(has_presentation_brief));
+    let is_bug_mode = !is_video_mode
+        && !is_web_mode
+        && !is_pres_mode
+        && req_mut.bug_brief.as_ref().is_some_and(has_bug_brief);
     if is_video_mode && matched_domains.first().map(|(d, _)| d.id) != Some("video_production") {
         if let Some(vid_pack) = domains::DOMAIN_PACKS
             .iter()
@@ -119,6 +162,17 @@ pub async fn synthesize_prompt(
         {
             matched_domains.retain(|(d, _)| d.id != "presentations_docs");
             matched_domains.insert(0, (pres_pack, 999));
+        }
+    } else if !has_explicit_override
+        && is_bug_mode
+        && matched_domains.first().map(|(d, _)| d.id) != Some("debug_perf")
+    {
+        if let Some(dbg_pack) = domains::DOMAIN_PACKS
+            .iter()
+            .find(|d| d.id == "debug_perf")
+        {
+            matched_domains.retain(|(d, _)| d.id != "debug_perf");
+            matched_domains.insert(0, (dbg_pack, 999));
         }
     }
     let domain_packs: Vec<&DomainPack> = matched_domains.iter().map(|(d, _)| *d).collect();
@@ -215,6 +269,40 @@ pub async fn synthesize_prompt(
             web_terms.push(feat.as_str());
         }
         for term in web_terms {
+            let clean_t = term.trim();
+            if !clean_t.is_empty()
+                && !triggered_keywords
+                    .iter()
+                    .any(|k| k.eq_ignore_ascii_case(clean_t))
+            {
+                triggered_keywords.push(clean_t.to_string());
+            }
+        }
+    }
+
+    if let Some(ref pb) = req_mut.presentation_brief {
+        let mut pres_terms: Vec<&str> = vec![
+            pb.deck_format.as_str(),
+            pb.slide_count.as_str(),
+            pb.audience.as_str(),
+            pb.visual_style.as_str(),
+        ];
+        for asset in pb.required_assets.iter().take(6) {
+            pres_terms.push(asset.as_str());
+        }
+        for term in pres_terms {
+            let clean_t = term.trim();
+            if !clean_t.is_empty()
+                && !triggered_keywords
+                    .iter()
+                    .any(|k| k.eq_ignore_ascii_case(clean_t))
+            {
+                triggered_keywords.push(clean_t.to_string());
+            }
+        }
+    }
+    if let Some(ref bb) = req_mut.bug_brief {
+        for term in [bb.issue_type.as_str(), bb.fix_target.as_str()] {
             let clean_t = term.trim();
             if !clean_t.is_empty()
                 && !triggered_keywords
@@ -409,8 +497,35 @@ pub async fn synthesize_prompt(
         &mem,
     );
 
+    let mut completeness_text = effective_input.to_string();
+    if let Some(ref pb) = req_mut.presentation_brief {
+        if has_presentation_brief(pb) {
+            let _ = write!(
+                completeness_text,
+                " {} {} {} {} {}",
+                pb.deck_format,
+                pb.slide_count,
+                pb.audience,
+                pb.visual_style,
+                pb.required_assets.join(" ")
+            );
+        }
+    }
+    if let Some(ref bb) = req_mut.bug_brief {
+        if has_bug_brief(bb) {
+            let _ = write!(
+                completeness_text,
+                " {} {} {} {}",
+                bb.issue_type, bb.expected_behavior, bb.actual_behavior, bb.fix_target
+            );
+        }
+    }
+    for att in &req_mut.context_attachments {
+        let _ = write!(completeness_text, " {} {}", att.kind, att.name);
+    }
+
     let completeness = compute_completeness_report(
-        effective_input,
+        &completeness_text,
         primary_domain.id,
         &req_mut.target_mode,
         active_profile,
@@ -424,6 +539,13 @@ pub async fn synthesize_prompt(
     );
 
     let master_prompt = join_enabled_blocks(&blocks);
+
+    let lint_report = linter::lint_prompt(
+        raw_transcript,
+        &master_prompt,
+        &req_mut.target_ai,
+        primary_domain.id,
+    );
 
     let poteto_wrapped_prompt = build_poteto_wrapped_prompt(&master_prompt, &matched_skill_names);
 
@@ -479,6 +601,29 @@ pub async fn synthesize_prompt(
         ));
     }
 
+    if scrub_report.had_secrets {
+        upgrade_summary.push(format!(
+            "Secret Scrubber detected and masked {} sensitive item(s) locally.",
+            scrub_report.total_redactions
+        ));
+    }
+    if !req_mut.context_attachments.is_empty() {
+        upgrade_summary.push(format!(
+            "Grounded prompt with {} attached context file(s).",
+            req_mut.context_attachments.len()
+        ));
+    }
+    if req_mut
+        .correction_feedback
+        .as_deref()
+        .is_some_and(|s| !s.trim().is_empty())
+    {
+        upgrade_summary.push(
+            "Synthesized surgical AI Correction Delta prompt preserving prior invariants."
+                .to_string(),
+        );
+    }
+
     let result = SynthesizeResult {
         id: Uuid::new_v4().to_string(),
         created_at: Utc::now().to_rfc3339(),
@@ -494,6 +639,8 @@ pub async fn synthesize_prompt(
         wording_upgrades: all_upgrades,
         dictionary_matches: dict_matches,
         completeness: Some(completeness),
+        lint_report: Some(lint_report),
+        scrub_report: Some(scrub_report),
         master_prompt,
         poteto_wrapped_prompt,
         upgrade_summary,
@@ -806,6 +953,55 @@ fn assemble_prompt_blocks(
             index: "02C".to_string(),
             title: "WEB DESIGN BRIEF".to_string(),
             content: build_web_context_block(wb),
+            enabled: true,
+        });
+    }
+
+    // 02D PRESENTATION & DECK BRIEF (only when populated)
+    if let Some(pb) = req.presentation_brief.as_ref().filter(|p| has_presentation_brief(p)) {
+        blocks.push(PromptBlock {
+            id: "presentation_context".to_string(),
+            index: "02D".to_string(),
+            title: "DECK BRIEF".to_string(),
+            content: build_presentation_context_block(pb),
+            enabled: true,
+        });
+    }
+
+    // 02E BUG & PERFORMANCE TRIAGE BRIEF (only when populated)
+    if let Some(bb) = req.bug_brief.as_ref().filter(|b| has_bug_brief(b)) {
+        blocks.push(PromptBlock {
+            id: "bug_context".to_string(),
+            index: "02E".to_string(),
+            title: "BUG TRIAGE".to_string(),
+            content: build_bug_context_block(bb),
+            enabled: true,
+        });
+    }
+
+    // 02F ATTACHED CONTEXT FILES (transcripts, error logs, docs, code)
+    if !req.context_attachments.is_empty() {
+        blocks.push(PromptBlock {
+            id: "attached_context".to_string(),
+            index: "02F".to_string(),
+            title: "ATTACHED CONTEXT".to_string(),
+            content: build_attachments_block(&req.context_attachments),
+            enabled: true,
+        });
+    }
+
+    // 02G SURGICAL AI CORRECTION / FOLLOW-UP DELTA
+    if let Some(corr) = req
+        .correction_feedback
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        blocks.push(PromptBlock {
+            id: "correction_delta".to_string(),
+            index: "02G".to_string(),
+            title: "CORRECTION DELTA".to_string(),
+            content: build_correction_delta_block(corr, req.previous_prompt.as_deref()),
             enabled: true,
         });
     }
@@ -1173,6 +1369,147 @@ fn build_web_context_block(wb: &WebBrief) -> String {
     }
     if !wb.responsive_a11y.trim().is_empty() {
         let _ = writeln!(out, "- **Responsive & A11y Spec:** {}", wb.responsive_a11y.trim());
+    }
+    out.trim().to_string()
+}
+
+fn has_presentation_brief(pb: &PresentationBrief) -> bool {
+    !pb.deck_format.trim().is_empty()
+        || !pb.slide_count.trim().is_empty()
+        || !pb.audience.trim().is_empty()
+        || !pb.visual_style.trim().is_empty()
+        || !pb.narrative_arc.trim().is_empty()
+        || !pb.required_assets.is_empty()
+        || !pb.anti_ai_guardrails.trim().is_empty()
+}
+
+fn build_presentation_context_block(pb: &PresentationBrief) -> String {
+    let mut out = String::from("## Presentation & Slide Deck Brief\n");
+    if !pb.deck_format.trim().is_empty() || !pb.slide_count.trim().is_empty() {
+        let _ = writeln!(
+            out,
+            "- **Format & Length:** {} · {}",
+            if pb.deck_format.trim().is_empty() {
+                "PowerPoint (.pptx)"
+            } else {
+                pb.deck_format.trim()
+            },
+            if pb.slide_count.trim().is_empty() {
+                "8-10 slides"
+            } else {
+                pb.slide_count.trim()
+            }
+        );
+    }
+    if !pb.audience.trim().is_empty() {
+        let _ = writeln!(out, "- **Audience & Setting:** {}", pb.audience.trim());
+    }
+    if !pb.visual_style.trim().is_empty() {
+        let _ = writeln!(out, "- **Visual Design Direction:** {}", pb.visual_style.trim());
+    }
+    if !pb.narrative_arc.trim().is_empty() {
+        let _ = writeln!(out, "- **Narrative Flow:** {}", pb.narrative_arc.trim());
+    }
+    if !pb.required_assets.is_empty() {
+        let _ = writeln!(
+            out,
+            "- **Included Materials & Cues:** {}",
+            pb.required_assets.join(", ")
+        );
+    }
+    if !pb.anti_ai_guardrails.trim().is_empty() {
+        let _ = writeln!(
+            out,
+            "- **Human Authenticity & Anti-AI Rules:** {}",
+            pb.anti_ai_guardrails.trim()
+        );
+    }
+    out.trim().to_string()
+}
+
+fn has_bug_brief(bb: &BugBrief) -> bool {
+    !bb.issue_type.trim().is_empty()
+        || !bb.expected_behavior.trim().is_empty()
+        || !bb.actual_behavior.trim().is_empty()
+        || !bb.repro_steps.trim().is_empty()
+        || !bb.error_or_stack_trace.trim().is_empty()
+        || !bb.fix_target.trim().is_empty()
+}
+
+fn build_bug_context_block(bb: &BugBrief) -> String {
+    let mut out = String::from("## Bug & Performance Triage Brief\n");
+    if !bb.issue_type.trim().is_empty() {
+        let _ = writeln!(out, "- **Failure Class:** {}", bb.issue_type.trim());
+    }
+    if !bb.expected_behavior.trim().is_empty() {
+        let _ = writeln!(out, "- **Expected Behavior:** {}", bb.expected_behavior.trim());
+    }
+    if !bb.actual_behavior.trim().is_empty() {
+        let _ = writeln!(out, "- **Observed Failure:** {}", bb.actual_behavior.trim());
+    }
+    if !bb.repro_steps.trim().is_empty() {
+        let _ = writeln!(out, "- **Reproduction Steps:** {}", bb.repro_steps.trim());
+    }
+    if !bb.fix_target.trim().is_empty() {
+        let _ = writeln!(out, "- **Fix & Perf Target:** {}", bb.fix_target.trim());
+    }
+    if !bb.error_or_stack_trace.trim().is_empty() {
+        let condensed = attachments::parse_context_attachment(
+            None,
+            Some(&bb.error_or_stack_trace),
+            Some("stacktrace.log"),
+        )
+        .map(|a| a.condensed_content)
+        .unwrap_or_else(|_| bb.error_or_stack_trace.trim().to_string());
+        let _ = writeln!(out, "- **Captured Error / Stack Trace:**\n{condensed}");
+    }
+    out.trim().to_string()
+}
+
+fn build_attachments_block(items: &[ContextAttachment]) -> String {
+    let mut out = String::from("## Attached Grounding Materials\n");
+    for att in items.iter().take(4) {
+        let _ = writeln!(
+            out,
+            "### {} ({} · ~{} tokens)\n{}\n",
+            att.name,
+            att.kind.to_uppercase(),
+            att.token_estimate,
+            att.condensed_content.trim()
+        );
+    }
+    out.trim().to_string()
+}
+
+fn build_correction_delta_block(feedback: &str, previous_prompt: Option<&str>) -> String {
+    let condensed_issue = attachments::parse_context_attachment(
+        None,
+        Some(feedback),
+        Some("ai-output-issue.log"),
+    )
+    .map(|a| a.condensed_content)
+    .unwrap_or_else(|_| feedback.trim().to_string());
+
+    let mut out = String::from("## Surgical Follow-Up Correction (Fix What Failed)\n");
+    let _ = writeln!(
+        out,
+        "- **Defect / Wrong AI Output Observed:**\n{condensed_issue}"
+    );
+    let _ = writeln!(
+        out,
+        "- **Patch Boundary Rule:** Preserve all working sections, architecture choices, and constraints from the prior run. Do NOT rewrite unrelated files or regress passing behavior."
+    );
+    let _ = writeln!(
+        out,
+        "- **Diagnosis Before Edit:** Identify the exact root cause behind the observed mismatch first, then apply the minimal targeted fix and prove it passes."
+    );
+    if let Some(prev) = previous_prompt.map(str::trim).filter(|s| !s.is_empty()) {
+        let snippet: String = prev.chars().take(420).collect();
+        let _ = writeln!(
+            out,
+            "- **Prior Spec Anchor (excerpt):** {snippet}{}",
+            if prev.chars().count() > 420 { "..." } else { "" }
+        );
     }
     out.trim().to_string()
 }
@@ -2474,5 +2811,76 @@ mod tests {
 
         let ov = domains::find_domain_by_id_or_name("web_design").expect("web_design override");
         assert_eq!(ov.id, "web_design");
+    }
+
+    #[test]
+    fn embeds_presentation_bug_attachments_and_correction_delta_blocks() {
+        let att = attachments::parse_context_attachment(
+            None,
+            Some("1\n00:00:01,000 --> 00:00:05,000\nDemoing our prototype on stage.\n"),
+            Some("stage.srt"),
+        )
+        .expect("parse srt");
+        let req = SynthesizeRequest {
+            transcript: "Fix our presentation deck generator crash and keep human pacing".to_string(),
+            target_mode: "coding_agent".to_string(),
+            target_ai: "claude".to_string(),
+            presentation_brief: Some(PresentationBrief {
+                deck_format: "PowerPoint (.pptx)".to_string(),
+                slide_count: "8-10 Slides".to_string(),
+                audience: "School / Class / Play Judges".to_string(),
+                visual_style: "Clean Human / Anti-AI Template".to_string(),
+                narrative_arc: "Hook -> Demo -> Close".to_string(),
+                required_assets: vec!["Transcript Beats".to_string()],
+                anti_ai_guardrails: "No stock AI buzzwords".to_string(),
+            }),
+            bug_brief: Some(BugBrief {
+                issue_type: "Crash / Panic".to_string(),
+                expected_behavior: "Export completes cleanly".to_string(),
+                actual_behavior: "Panics on empty slide note".to_string(),
+                repro_steps: "Export deck without notes".to_string(),
+                error_or_stack_trace: "thread 'main' panicked at src/deck.rs:42".to_string(),
+                fix_target: "Minimal Surgical Patch + Regression Test".to_string(),
+            }),
+            context_attachments: vec![att],
+            correction_feedback: Some(
+                "AI rewrote the slide layout and broke speaker notes ordering.".to_string(),
+            ),
+            ..SynthesizeRequest::default()
+        };
+        let packs: Vec<&DomainPack> = domains::classify_domains(&req.transcript, None)
+            .into_iter()
+            .map(|(d, _)| d)
+            .collect();
+        let intent = IntentAnalysis {
+            detected_domain: packs[0].name.to_string(),
+            sub_domain: "triage".to_string(),
+            inferred_complexity: 4,
+            complexity_rationale: "test".to_string(),
+            implicit_requirements: vec![],
+            assumptions: vec![],
+            suggested_queries: vec![],
+            recommended_skills: vec![],
+            target_ai_type: "coding_agent".to_string(),
+        };
+        let prompt = assemble_master_prompt(
+            &req,
+            &intent,
+            &req.transcript,
+            None,
+            &packs,
+            None,
+            &[],
+            &[],
+            None,
+            &[],
+            &HashSet::new(),
+        );
+        assert!(prompt.contains("<presentation_brief>"));
+        assert!(prompt.contains("<bug_triage>"));
+        assert!(prompt.contains("<attached_context>"));
+        assert!(prompt.contains("Demoing our prototype on stage."));
+        assert!(prompt.contains("<correction_delta>"));
+        assert!(prompt.contains("Preserve all working sections"));
     }
 }

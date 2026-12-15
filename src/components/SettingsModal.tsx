@@ -4,16 +4,21 @@ import { Check, Download, Loader2, Plus, RefreshCw, Save, Trash2, Upload, X } fr
 import { api, copyToClipboard } from "../api";
 import type {
   AppSettings,
+  EngineProfile,
   HardwareAccelStatus,
   HubStatus,
   HubSyncSummary,
   MemoryStore,
+  UpdateDownloadProgress,
+  UpdateStatus,
+  VoiceMacro,
   WhisperDownloadProgress,
   WhisperModelStatus,
 } from "../types";
 
 interface SettingsModalProps {
   settings: AppSettings;
+  profiles?: EngineProfile[];
   whisperStatus: WhisperModelStatus | null;
   isDownloadingWhisper: boolean;
   whisperProgress: WhisperDownloadProgress | null;
@@ -25,6 +30,7 @@ interface SettingsModalProps {
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   settings,
+  profiles = [],
   whisperStatus,
   isDownloadingWhisper,
   whisperProgress,
@@ -56,6 +62,22 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [importJsonText, setImportJsonText] = useState("");
   const [memNote, setMemNote] = useState<string | null>(null);
 
+  // Voice Macros state
+  const [voiceMacros, setVoiceMacros] = useState<VoiceMacro[]>([]);
+  const [macroName, setMacroName] = useState("");
+  const [macroTrigger, setMacroTrigger] = useState("");
+  const [macroAi, setMacroAi] = useState("");
+  const [macroBrief, setMacroBrief] = useState("");
+  const [macroProfileId, setMacroProfileId] = useState("");
+  const [macroKw, setMacroKw] = useState("");
+
+  // Signed Auto-Updater state
+  const [updateStatus, setUpdateStatus] = useState<UpdateStatus | null>(null);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [installingUpdate, setInstallingUpdate] = useState(false);
+  const [updateProgress, setUpdateProgress] =
+    useState<UpdateDownloadProgress | null>(null);
+
   const loadMemoryAndStatus = useCallback(async () => {
     try {
       const m = await api.getMemorySnapshot();
@@ -69,12 +91,86 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     } catch {
       // Ignore
     }
+    try {
+      const ms = await api.listVoiceMacros();
+      setVoiceMacros(ms);
+    } catch {
+      // Ignore
+    }
   }, []);
 
   useEffect(() => {
     api.getHardwareAccelStatus().then(setHwStatus).catch(() => {});
     void loadMemoryAndStatus();
+    let unlisten: (() => void) | undefined;
+    api
+      .onUpdateDownloadProgress((ev) => setUpdateProgress(ev))
+      .then((fn) => {
+        unlisten = fn;
+      })
+      .catch(() => {});
+    return () => unlisten?.();
   }, [loadMemoryAndStatus]);
+
+  const handleSaveMacro = async () => {
+    if (!macroTrigger.trim()) return;
+    const extraKeywords = macroKw
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const updated = await api.saveVoiceMacro({
+      id: `macro-${Date.now()}`,
+      name: macroName.trim() || macroTrigger.trim(),
+      trigger_phrase: macroTrigger.trim(),
+      target_ai: macroAi || null,
+      target_mode:
+        macroBrief === "video"
+          ? "video_production"
+          : macroBrief === "web"
+            ? "web_design"
+            : macroBrief === "presentation"
+              ? "presentation"
+              : null,
+      engine_profile_id: macroProfileId || null,
+      open_brief: macroBrief || null,
+      extra_keywords: extraKeywords,
+      is_builtin: false,
+    });
+    setVoiceMacros(updated);
+    setMacroName("");
+    setMacroTrigger("");
+    setMacroAi("");
+    setMacroBrief("");
+    setMacroProfileId("");
+    setMacroKw("");
+  };
+
+  const handleDeleteMacro = async (id: string) => {
+    const updated = await api.deleteVoiceMacro(id);
+    setVoiceMacros(updated);
+  };
+
+  const handleCheckUpdates = async () => {
+    setCheckingUpdate(true);
+    try {
+      const st = await api.checkForUpdates();
+      setUpdateStatus(st);
+    } catch (err) {
+      setStatusNote({ ok: false, msg: String(err) });
+    } finally {
+      setCheckingUpdate(false);
+    }
+  };
+
+  const handleInstallUpdate = async () => {
+    setInstallingUpdate(true);
+    try {
+      await api.installUpdate();
+    } catch (err) {
+      setStatusNote({ ok: false, msg: String(err) });
+      setInstallingUpdate(false);
+    }
+  };
 
   const handleTeachRule = async () => {
     setMemNote(null);
@@ -320,6 +416,35 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <span className="text-[var(--ink-2)]">Hear myself sidetone</span>
           </label>
 
+          <label className="flex cursor-pointer items-center gap-2 border border-[var(--line)] bg-[#161616] px-3 py-2 text-xs">
+            <input
+              type="checkbox"
+              checked={form.auto_scrub_secrets}
+              onChange={(e) =>
+                setForm({ ...form, auto_scrub_secrets: e.target.checked })
+              }
+            />
+            <span className="text-[var(--ink-2)]">
+              Auto-scrub API keys, JWTs, passwords &amp; emails locally
+            </span>
+          </label>
+
+          <label className="flex cursor-pointer items-center gap-2 border border-[var(--line)] bg-[#161616] px-3 py-2 text-xs">
+            <input
+              type="checkbox"
+              checked={form.minimize_to_tray_on_close}
+              onChange={(e) =>
+                setForm({
+                  ...form,
+                  minimize_to_tray_on_close: e.target.checked,
+                })
+              }
+            />
+            <span className="text-[var(--ink-2)]">
+              Minimize to System Tray / Menu Bar when closing window
+            </span>
+          </label>
+
           <label className="flex items-center gap-3 border border-[var(--line)] bg-[#161616] px-3 py-2 text-xs">
             <span className="font-mono text-[10px] text-[var(--ink-3)] uppercase">
               VOL
@@ -407,6 +532,35 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             />
             <span className="text-[var(--ink-2)]">
               Hands-free VAD auto-stop on speech pause
+            </span>
+          </label>
+
+          <label className="flex cursor-pointer items-center gap-2 border border-[var(--line)] bg-[#161616] px-3 py-2 text-xs">
+            <input
+              type="checkbox"
+              checked={form.auto_scrub_secrets}
+              onChange={(e) =>
+                setForm({ ...form, auto_scrub_secrets: e.target.checked })
+              }
+            />
+            <span className="text-[var(--ink-2)]">
+              Auto-scrub API keys, JWTs, passwords &amp; emails locally
+            </span>
+          </label>
+
+          <label className="flex cursor-pointer items-center gap-2 border border-[var(--line)] bg-[#161616] px-3 py-2 text-xs">
+            <input
+              type="checkbox"
+              checked={form.minimize_to_tray_on_close}
+              onChange={(e) =>
+                setForm({
+                  ...form,
+                  minimize_to_tray_on_close: e.target.checked,
+                })
+              }
+            />
+            <span className="text-[var(--ink-2)]">
+              Minimize to System Tray / Menu Bar when closing window
             </span>
           </label>
 
@@ -780,6 +934,184 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   ))}
                 </div>
               </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Section 5: Voice Macros & Project Triggers */}
+      <div className="space-y-3 border border-[var(--line)] bg-[#0A0A0A] p-4">
+        <div>
+          <h3 className="font-mono text-[10px] tracking-[0.14em] text-[var(--ink-2)] uppercase">
+            5. VOICE MACROS &amp; PROJECT TRIGGERS ({voiceMacros.length})
+          </h3>
+          <p className="mt-1 text-[11px] text-[var(--ink-3)]">
+            Say a trigger phrase (e.g. &ldquo;for my roblox game&rdquo;) to auto-switch
+            Engine Profile, Target AI, Brief, and domain keywords.
+          </p>
+        </div>
+
+        <div className="grid gap-2 sm:grid-cols-12">
+          <input
+            type="text"
+            value={macroTrigger}
+            onChange={(e) => setMacroTrigger(e.target.value)}
+            placeholder="Trigger phrase (e.g. 'for my roblox game')"
+            className="border border-[var(--line)] bg-[#161616] px-2.5 py-1.5 font-mono text-xs text-[#EBEBEB] placeholder-[var(--ink-3)] outline-none sm:col-span-4"
+          />
+          <input
+            type="text"
+            value={macroName}
+            onChange={(e) => setMacroName(e.target.value)}
+            placeholder="Label (e.g. Roblox Studio)"
+            className="border border-[var(--line)] bg-[#161616] px-2.5 py-1.5 font-mono text-xs text-[#EBEBEB] placeholder-[var(--ink-3)] outline-none sm:col-span-3"
+          />
+          <select
+            value={macroAi}
+            onChange={(e) => setMacroAi(e.target.value)}
+            className="border border-[var(--line)] bg-[#161616] px-2 py-1.5 font-mono text-xs text-[#EBEBEB] outline-none sm:col-span-2"
+          >
+            <option value="">Any AI</option>
+            <option value="claude">Claude</option>
+            <option value="chatgpt">ChatGPT</option>
+            <option value="gemini">Gemini</option>
+            <option value="deepseek">DeepSeek</option>
+            <option value="kimi">Kimi</option>
+            <option value="video_ai">Video AI</option>
+          </select>
+          <select
+            value={macroBrief}
+            onChange={(e) => setMacroBrief(e.target.value)}
+            className="border border-[var(--line)] bg-[#161616] px-2 py-1.5 font-mono text-xs text-[#EBEBEB] outline-none sm:col-span-3"
+          >
+            <option value="">No Auto-Brief</option>
+            <option value="game">Open Game Brief</option>
+            <option value="web">Open Web Brief</option>
+            <option value="video">Open Video Director</option>
+            <option value="presentation">Open Deck Brief</option>
+            <option value="bug">Open Bug Triage</option>
+          </select>
+        </div>
+
+        <div className="grid gap-2 sm:grid-cols-12">
+          <select
+            value={macroProfileId}
+            onChange={(e) => setMacroProfileId(e.target.value)}
+            className="border border-[var(--line)] bg-[#161616] px-2.5 py-1.5 font-mono text-xs text-[#EBEBEB] outline-none sm:col-span-4"
+          >
+            <option value="">No Engine Profile Switch</option>
+            {profiles.map((p) => (
+              <option key={p.id} value={p.id}>
+                Engine: {p.name}
+              </option>
+            ))}
+          </select>
+          <input
+            type="text"
+            value={macroKw}
+            onChange={(e) => setMacroKw(e.target.value)}
+            placeholder="Auto-inject keywords (comma separated, optional)"
+            className="border border-[var(--line)] bg-[#161616] px-2.5 py-1.5 font-mono text-xs text-[#EBEBEB] placeholder-[var(--ink-3)] outline-none sm:col-span-6"
+          />
+          <button
+            type="button"
+            onClick={() => void handleSaveMacro()}
+            className="inline-flex items-center justify-center gap-1 bg-[#EBEBEB] px-3 py-1.5 font-mono text-[10px] font-medium text-[#0A0A0A] uppercase hover:bg-white sm:col-span-2"
+          >
+            <Plus className="h-3 w-3" />
+            <span>ADD MACRO</span>
+          </button>
+        </div>
+
+        {voiceMacros.length > 0 && (
+          <div className="max-h-44 divide-y divide-[var(--line)] overflow-y-auto border border-[var(--line)] bg-[#161616]">
+            {voiceMacros.map((m) => (
+              <div
+                key={m.id}
+                className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 font-mono text-[10.5px]"
+              >
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="border border-[var(--line)] px-1.5 py-0.5 text-[9px] text-[var(--ink-3)] uppercase">
+                    {m.is_builtin ? "BUILTIN" : "CUSTOM"}
+                  </span>
+                  <span className="text-[#EBEBEB]">&ldquo;{m.trigger_phrase}&rdquo;</span>
+                  <span className="text-[var(--ink-3)]">→ {m.name}</span>
+                  {m.open_brief && (
+                    <span className="border border-[var(--line)] bg-[#0A0A0A] px-1.5 py-0.5 text-[9px] text-[var(--ink-2)] uppercase">
+                      {m.open_brief} BRIEF
+                    </span>
+                  )}
+                </div>
+                {!m.is_builtin && (
+                  <button
+                    type="button"
+                    onClick={() => void handleDeleteMacro(m.id)}
+                    className="p-1 text-[var(--ink-3)] hover:text-[#EBEBEB]"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Section 6: Signed Multi-OS Auto-Updater */}
+      <div className="space-y-3 border border-[var(--line)] bg-[#0A0A0A] p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="font-mono text-[10px] tracking-[0.14em] text-[var(--ink-2)] uppercase">
+              6. SOFTWARE UPDATES (SIGNED IN-APP AUTO-UPDATER)
+            </h3>
+            <p className="mt-1 text-[11px] text-[var(--ink-3)]">
+              Checks cryptographically signed GitHub Releases (`latest.json`) across
+              Windows, macOS, and Linux.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={checkingUpdate || installingUpdate}
+              onClick={() => void handleCheckUpdates()}
+              className="inline-flex items-center gap-1.5 border border-[var(--line-strong)] bg-[#161616] px-3 py-1.5 font-mono text-[10px] text-[#EBEBEB] uppercase hover:bg-[#EBEBEB] hover:text-[#0A0A0A] disabled:opacity-45"
+            >
+              <RefreshCw className={`h-3 w-3 ${checkingUpdate ? "animate-spin" : ""}`} />
+              <span>{checkingUpdate ? "CHECKING..." : "CHECK FOR UPDATES"}</span>
+            </button>
+            {updateStatus?.update_available && updateStatus.can_auto_install && (
+              <button
+                type="button"
+                disabled={installingUpdate}
+                onClick={() => void handleInstallUpdate()}
+                className="inline-flex items-center gap-1.5 bg-[#EBEBEB] px-3 py-1.5 font-mono text-[10px] font-medium text-[#0A0A0A] uppercase hover:bg-white disabled:opacity-45"
+              >
+                <Download className="h-3 w-3" />
+                <span>
+                  {installingUpdate
+                    ? `INSTALLING ${updateProgress?.percent ?? 0}%`
+                    : `INSTALL v${updateStatus.latest_version} & RESTART`}
+                </span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {updateStatus && (
+          <div className="border border-[var(--line)] bg-[#161616] px-3.5 py-2.5 font-mono text-[10.5px] text-[#EBEBEB]">
+            <div>
+              CURRENT: v{updateStatus.current_version} · LATEST: v
+              {updateStatus.latest_version} · {updateStatus.message}
+            </div>
+            {updateStatus.update_available && !updateStatus.can_auto_install && (
+              <a
+                href={updateStatus.download_url}
+                target="_blank"
+                rel="noreferrer"
+                className="mt-1 inline-block text-[var(--ink-2)] underline hover:text-[#EBEBEB]"
+              >
+                OPEN GITHUB RELEASES DOWNLOAD PAGE -&gt;
+              </a>
             )}
           </div>
         )}

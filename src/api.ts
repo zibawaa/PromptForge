@@ -6,25 +6,32 @@ import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import type {
   AppSettings,
   AudioLevelEvent,
+  ContextAttachment,
   DictionaryMatch,
   EngineProfile,
   HardwareAccelStatus,
   HubStatus,
   HubSyncSummary,
   HudHandoffEvent,
+  LintReport,
   LiveTranscriptEvent,
+  MatchedVoiceMacro,
   MemoryStore,
   PipelineProgress,
   PrecisionReport,
   PromptSuggestion,
   PstackSkill,
+  ScrubReport,
   ShorthandEntry,
   SpeechRepairResult,
   StudioRecipe,
   SynthesizeRequest,
   SynthesizeResult,
   TranscriptionOutput,
+  UpdateDownloadProgress,
+  UpdateStatus,
   VoiceCommandResult,
+  VoiceMacro,
   WhisperDownloadProgress,
   WhisperModelStatus,
 } from "./types";
@@ -178,6 +185,41 @@ export const api = {
   testHubConnection: () => invoke<HubStatus>("test_hub_connection"),
   syncHubLearnings: () => invoke<HubSyncSummary>("sync_hub_learnings"),
 
+  scanSecrets: (text: string) => invoke<ScrubReport>("scan_secrets", { text }),
+  parseContextAttachment: (opts: {
+    filePath?: string | null;
+    rawText?: string | null;
+    fileName?: string | null;
+  }) =>
+    invoke<ContextAttachment>("parse_context_attachment", {
+      filePath: opts.filePath ?? null,
+      rawText: opts.rawText ?? null,
+      fileName: opts.fileName ?? null,
+    }),
+  lintPrompt: (
+    inputText: string,
+    forgedPrompt: string,
+    targetAi: string,
+    domainId: string
+  ) =>
+    invoke<LintReport>("lint_prompt_cmd", {
+      inputText,
+      forgedPrompt,
+      targetAi,
+      domainId,
+    }),
+
+  listVoiceMacros: () => invoke<VoiceMacro[]>("list_voice_macros"),
+  saveVoiceMacro: (entry: VoiceMacro) =>
+    invoke<VoiceMacro[]>("save_voice_macro", { entry }),
+  deleteVoiceMacro: (id: string) =>
+    invoke<VoiceMacro[]>("delete_voice_macro", { id }),
+  matchVoiceMacros: (text: string) =>
+    invoke<MatchedVoiceMacro[]>("match_voice_macros_cmd", { text }),
+
+  checkForUpdates: () => invoke<UpdateStatus>("check_for_updates"),
+  installUpdate: () => invoke<void>("install_update"),
+
   lookupDictionaryMatches: (
     transcript: string,
     engineProfileId: string | null
@@ -252,7 +294,55 @@ export const api = {
 
   onHudHandoff: (cb: (ev: HudHandoffEvent) => void): Promise<UnlistenFn> =>
     listen<HudHandoffEvent>("hud-handoff", (event) => cb(event.payload)),
+
+  onUpdateDownloadProgress: (
+    cb: (ev: UpdateDownloadProgress) => void
+  ): Promise<UnlistenFn> =>
+    listen<UpdateDownloadProgress>("update-download-progress", (event) =>
+      cb(event.payload)
+    ),
+
+  onTrayCheckUpdates: (cb: () => void): Promise<UnlistenFn> =>
+    listen<void>("tray-check-updates", () => cb()),
 };
+
+export async function pickContextFile(): Promise<string | null> {
+  const selected = await open({
+    directory: false,
+    multiple: false,
+    title: "Attach Transcript, Log, Document, or Code File",
+    filters: [
+      {
+        name: "Context Files",
+        extensions: [
+          "srt",
+          "vtt",
+          "txt",
+          "md",
+          "log",
+          "json",
+          "csv",
+          "rs",
+          "ts",
+          "tsx",
+          "js",
+          "py",
+          "cpp",
+          "h",
+          "cs",
+          "lua",
+          "luau",
+          "gd",
+          "sql",
+        ],
+      },
+    ],
+  });
+  if (typeof selected === "string" && selected.trim().length > 0) {
+    return selected;
+  }
+  return null;
+}
 
 export async function pickFolder(): Promise<string | null> {
   const selected = await open({

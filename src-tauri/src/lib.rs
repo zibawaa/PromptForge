@@ -1,3 +1,4 @@
+mod attachments;
 mod audio;
 mod autopaste;
 mod dictionary;
@@ -5,7 +6,9 @@ mod domains;
 mod dsp;
 mod github_skills;
 mod hub;
+mod linter;
 mod llm_profiles;
+mod macros;
 mod memory;
 mod models;
 mod phonetic;
@@ -15,6 +18,7 @@ mod pstack;
 mod repair;
 mod research;
 mod scanner;
+mod scrubber;
 mod sounds;
 mod stt;
 mod storage;
@@ -28,16 +32,22 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, Position, State, WebviewWindow};
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{
+    AppHandle, Emitter, Manager, PhysicalPosition, Position, State, WebviewWindow, WindowEvent,
+};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+use tauri_plugin_updater::UpdaterExt;
 
 use crate::audio::AudioRecorder;
 use crate::models::{
-    AppSettings, DictionaryMatch, EngineProfile, HardwareAccelStatus, HubPublishRequest,
-    HubStatus, HubSyncSummary, LiveTranscriptEvent, MemoryStore, PrecisionReport,
-    PromptSuggestion, PromptTelemetryPayload, PstackSkill, ShorthandEntry, SpeechRepairResult,
-    StudioRecipe, SynthesizeRequest, SynthesizeResult, TranscriptionOutput, VoiceCommandResult,
+    AppSettings, ContextAttachment, DictionaryMatch, EngineProfile, HardwareAccelStatus,
+    HubPublishRequest, HubStatus, HubSyncSummary, LintReport, LiveTranscriptEvent,
+    MatchedVoiceMacro, MemoryStore, PrecisionReport, PromptSuggestion, PromptTelemetryPayload,
+    PstackSkill, ScrubReport, ShorthandEntry, SpeechRepairResult, StudioRecipe, SynthesizeRequest,
+    SynthesizeResult, TranscriptionOutput, UpdateStatus, VoiceCommandResult, VoiceMacro,
     WhisperModelStatus,
 };
 use crate::stt::LocalWhisperEngine;
@@ -1478,6 +1488,198 @@ fn delete_history_item(id: String) -> Result<Vec<SynthesizeResult>, String> {
     storage::delete_history_item(&id)
 }
 
+#[tauri::command]
+fn scan_secrets(text: String) -> ScrubReport {
+    scrubber::scrub_text(&text).1
+}
+
+#[tauri::command]
+fn parse_context_attachment(
+    file_path: Option<String>,
+    raw_text: Option<String>,
+    file_name: Option<String>,
+) -> Result<ContextAttachment, String> {
+    attachments::parse_context_attachment(
+        file_path.as_deref(),
+        raw_text.as_deref(),
+        file_name.as_deref(),
+    )
+}
+
+#[tauri::command]
+fn lint_prompt_cmd(
+    input_text: String,
+    forged_prompt: String,
+    target_ai: String,
+    domain_id: String,
+) -> LintReport {
+    linter::lint_prompt(&input_text, &forged_prompt, &target_ai, &domain_id)
+}
+
+#[tauri::command]
+fn list_voice_macros() -> Vec<VoiceMacro> {
+    storage::load_voice_macros()
+}
+
+#[tauri::command]
+fn save_voice_macro(entry: VoiceMacro) -> Result<Vec<VoiceMacro>, String> {
+    storage::upsert_voice_macro(entry)
+}
+
+#[tauri::command]
+fn delete_voice_macro(id: String) -> Result<Vec<VoiceMacro>, String> {
+    storage::delete_voice_macro(&id)
+}
+
+#[tauri::command]
+fn match_voice_macros_cmd(text: String) -> Vec<MatchedVoiceMacro> {
+    let all = storage::load_voice_macros();
+    macros::match_voice_macros(&text, &all)
+}
+
+fn semver_is_newer(latest: &str, current: &str) -> bool {
+    let parse = |s: &str| -> (u32, u32, u32) {
+        let clean = s.trim().trim_start_matches('v');
+        let mut parts = clean.split('.').map(|p| p.parse::<u32>().unwrap_or(0));
+        (
+            parts.next().unwrap_or(0),
+            parts.next().unwrap_or(0),
+            parts.next().unwrap_or(0),
+        )
+    };
+    parse(latest) > parse(current)
+}
+
+#[derive(Clone, Serialize)]
+struct UpdateDownloadProgressPayload {
+    downloaded: u64,
+    total: Option<u64>,
+    percent: u8,
+}
+
+#[tauri::command]
+async fn check_for_updates(app: AppHandle) -> Result<UpdateStatus, String> {
+    let current_version = app.package_info().version.to_string();
+    let releases_url = "https://github.com/zibawaa/PromptForge/releases/latest".to_string();
+
+    if let Ok(updater) = app.updater() {
+        if let Ok(maybe_update) = updater.check().await {
+            if let Some(u) = maybe_update {
+                return Ok(UpdateStatus {
+                    current_version,
+                    latest_version: u.version.clone(),
+                    update_available: true,
+                    can_auto_install: true,
+                    release_notes: u.body.clone().unwrap_or_default(),
+                    download_url: releases_url,
+                    message: format!("Signed update v{} is ready to install.", u.version),
+                });
+            }
+            return Ok(UpdateStatus {
+                current_version: current_version.clone(),
+                latest_version: current_version,
+                update_available: false,
+                can_auto_install: false,
+                release_notes: String::new(),
+                download_url: releases_url,
+                message: "PromptForge is up to date.".to_string(),
+            });
+        }
+    }
+
+    // Fallback: inspect latest GitHub Release tag cleanly
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(10))
+        .build()
+        .map_err(|e| format!("Update check client error: {e}"))?;
+    let resp = client
+        .get("https://api.github.com/repos/zibawaa/PromptForge/releases/latest")
+        .header("User-Agent", "PromptForge/0.2")
+        .send()
+        .await
+        .map_err(|e| format!("Could not check GitHub Releases: {e}"))?;
+    if !resp.status().is_success() {
+        return Ok(UpdateStatus {
+            current_version: current_version.clone(),
+            latest_version: current_version,
+            update_available: false,
+            can_auto_install: false,
+            release_notes: String::new(),
+            download_url: releases_url,
+            message: "Unable to verify latest release right now.".to_string(),
+        });
+    }
+    let val: serde_json::Value = resp
+        .json()
+        .await
+        .map_err(|e| format!("Invalid release metadata: {e}"))?;
+    let tag = val["tag_name"]
+        .as_str()
+        .unwrap_or("")
+        .trim()
+        .trim_start_matches('v')
+        .to_string();
+    let notes = val["body"].as_str().unwrap_or("").to_string();
+    let html_url = val["html_url"]
+        .as_str()
+        .unwrap_or(&releases_url)
+        .to_string();
+    let available = !tag.is_empty() && semver_is_newer(&tag, &current_version);
+    Ok(UpdateStatus {
+        current_version: current_version.clone(),
+        latest_version: if tag.is_empty() { current_version } else { tag.clone() },
+        update_available: available,
+        can_auto_install: false,
+        release_notes: notes,
+        download_url: html_url,
+        message: if available {
+            format!("Release v{tag} is available on GitHub Releases.")
+        } else {
+            "PromptForge is up to date.".to_string()
+        },
+    })
+}
+
+#[tauri::command]
+async fn install_update(app: AppHandle) -> Result<(), String> {
+    let updater = app
+        .updater()
+        .map_err(|e| format!("Auto-updater unavailable: {e}"))?;
+    let Some(update) = updater
+        .check()
+        .await
+        .map_err(|e| format!("Failed checking signed update manifest: {e}"))?
+    else {
+        return Err("PromptForge is already on the latest signed release.".to_string());
+    };
+
+    let app_for_progress = app.clone();
+    let mut downloaded_total: u64 = 0;
+    update
+        .download_and_install(
+            move |chunk_len, content_len| {
+                downloaded_total = downloaded_total.saturating_add(chunk_len as u64);
+                let pct = content_len
+                    .filter(|&tot| tot > 0)
+                    .map(|tot| ((downloaded_total as f64 / tot as f64) * 100.0).min(100.0) as u8)
+                    .unwrap_or(0);
+                let _ = app_for_progress.emit(
+                    "update-download-progress",
+                    UpdateDownloadProgressPayload {
+                        downloaded: downloaded_total,
+                        total: content_len,
+                        percent: pct,
+                    },
+                );
+            },
+            || {},
+        )
+        .await
+        .map_err(|e| format!("Update download/install failed: {e}"))?;
+
+    app.restart();
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let mut initial_settings = storage::load_settings();
@@ -1511,6 +1713,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, _shortcut, event| {
@@ -1564,7 +1767,91 @@ pub fn run() {
             last_recording_wav: Mutex::new(None),
             live_stt_gen: Arc::new(AtomicU64::new(0)),
         })
+        .on_window_event(|window, event| {
+            if window.label() == "main" {
+                if let WindowEvent::CloseRequested { api, .. } = event {
+                    let minimize_to_tray = window
+                        .app_handle()
+                        .try_state::<AppState>()
+                        .and_then(|st| st.settings.lock().ok().map(|s| s.minimize_to_tray_on_close))
+                        .unwrap_or(true);
+                    if minimize_to_tray {
+                        api.prevent_close();
+                        let _ = window.hide();
+                    }
+                }
+            }
+        })
         .setup(move |app| {
+            // Native System Tray / Menu Bar (Windows, macOS, Linux)
+            if let (Ok(open_item), Ok(hud_item), Ok(update_item), Ok(quit_item)) = (
+                MenuItem::with_id(app, "tray_open", "Open PromptForge Studio", true, None::<&str>),
+                MenuItem::with_id(app, "tray_hud", "Toggle Mini-HUD", true, None::<&str>),
+                MenuItem::with_id(app, "tray_updates", "Check for Updates", true, None::<&str>),
+                MenuItem::with_id(app, "tray_quit", "Quit PromptForge", true, None::<&str>),
+            ) {
+                if let Ok(menu) =
+                    Menu::with_items(app, &[&open_item, &hud_item, &update_item, &quit_item])
+                {
+                    let mut tray_builder = TrayIconBuilder::with_id("main-tray")
+                        .tooltip("PromptForge — Voice-First Prompt Studio")
+                        .menu(&menu)
+                        .show_menu_on_left_click(false)
+                        .on_menu_event(|app_handle, ev| match ev.id().as_ref() {
+                            "tray_open" => {
+                                if let Some(win) = app_handle.get_webview_window("main") {
+                                    let _ = win.unminimize();
+                                    let _ = win.show();
+                                    let _ = win.set_focus();
+                                }
+                            }
+                            "tray_hud" => {
+                                if let Some(hud) = app_handle.get_webview_window("hud") {
+                                    if hud.is_visible().unwrap_or(false) {
+                                        let _ = hud.hide();
+                                    } else {
+                                        position_hud_bottom_center(&hud);
+                                        let _ = hud.show();
+                                        let _ = hud.set_focus();
+                                        let _ = app_handle.emit("hud-summon-toggle", ());
+                                    }
+                                }
+                            }
+                            "tray_updates" => {
+                                if let Some(win) = app_handle.get_webview_window("main") {
+                                    let _ = win.unminimize();
+                                    let _ = win.show();
+                                    let _ = win.set_focus();
+                                }
+                                let _ = app_handle.emit("tray-check-updates", ());
+                            }
+                            "tray_quit" => {
+                                app_handle.exit(0);
+                            }
+                            _ => {}
+                        })
+                        .on_tray_icon_event(|tray, event| {
+                            if let TrayIconEvent::Click {
+                                button: MouseButton::Left,
+                                button_state: MouseButtonState::Up,
+                                ..
+                            } = event
+                            {
+                                let app_handle = tray.app_handle();
+                                if let Some(win) = app_handle.get_webview_window("main") {
+                                    let _ = win.unminimize();
+                                    let _ = win.show();
+                                    let _ = win.set_focus();
+                                }
+                            }
+                        });
+                    if let Some(icon) = app.default_window_icon().cloned() {
+                        tray_builder = tray_builder.icon(icon);
+                    }
+                    let _ = tray_builder.build(app);
+                }
+            }
+
             #[cfg(not(target_os = "macos"))]
             if let (Some(win), Some(icon)) = (
                 app.get_webview_window("main"),
@@ -1663,6 +1950,15 @@ pub fn run() {
             learn_from_user_edit,
             test_hub_connection,
             sync_hub_learnings,
+            scan_secrets,
+            parse_context_attachment,
+            lint_prompt_cmd,
+            list_voice_macros,
+            save_voice_macro,
+            delete_voice_macro,
+            match_voice_macros_cmd,
+            check_for_updates,
+            install_update,
         ])
         .run(tauri::generate_context!())
         .expect("error while running PromptForge application");

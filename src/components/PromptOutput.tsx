@@ -39,6 +39,7 @@ interface PromptOutputProps {
   onExcludeKeyword: (kw: string) => void;
   onRestoreExcludedKeyword: (kw: string) => void;
   onRefine: (instruction: string) => void;
+  onForgeCorrection?: (feedback: string) => void;
   onSwitchDomain?: (domainId: string) => void;
   onOpenRoadmapQuestion?: (pillar: QualityPillar) => void;
   openSuggestionsCount?: number;
@@ -116,6 +117,7 @@ export const PromptOutput: React.FC<PromptOutputProps> = ({
   onExcludeKeyword,
   onRestoreExcludedKeyword,
   onRefine,
+  onForgeCorrection,
   onSwitchDomain,
   onOpenRoadmapQuestion,
   openSuggestionsCount = 0,
@@ -126,6 +128,8 @@ export const PromptOutput: React.FC<PromptOutputProps> = ({
   const [feedbackSent, setFeedbackSent] = useState<"good" | "bad" | null>(null);
   const [newKw, setNewKw] = useState("");
   const [refineText, setRefineText] = useState("");
+  const [correctionOpen, setCorrectionOpen] = useState(false);
+  const [correctionText, setCorrectionText] = useState("");
   const [showSkillEval, setShowSkillEval] = useState(false);
   const [copiedSkillId, setCopiedSkillId] = useState<string | null>(null);
   const [showResearch, setShowResearch] = useState(false);
@@ -285,6 +289,76 @@ export const PromptOutput: React.FC<PromptOutputProps> = ({
             ))}
           </div>
         </div>
+
+        {/* Secret Scrubber Alert Banner */}
+        {result.scrub_report?.had_secrets && (
+          <div className="border-b border-[#EBEBEB] bg-[#0A0A0A] px-5 py-2.5 font-mono text-[10.5px] text-[#EBEBEB]">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-medium tracking-[0.1em] uppercase">
+                [!] SECRET SCRUBBER: {result.scrub_report.total_redactions} SENSITIVE ITEM
+                {result.scrub_report.total_redactions === 1 ? "" : "S"} REDACTED LOCALLY BEFORE
+                OUTPUT &amp; TELEMETRY
+              </span>
+              <span className="text-[var(--ink-3)] uppercase">
+                {result.scrub_report.findings
+                  .map((f) => `${f.category} (${f.count})`)
+                  .join(" · ")}
+              </span>
+            </div>
+          </div>
+        )}
+
+        {/* Token Budget & Contradiction Linter Strip */}
+        {result.lint_report && (
+          <div className="space-y-2 border-b border-[var(--line)] bg-[#0A0A0A]/45 px-5 py-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] tracking-[0.1em] uppercase">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[var(--ink-3)]">TOKEN BUDGET:</span>
+                <span className="border border-[var(--line-strong)] bg-[#161616] px-2 py-0.5 tabular-nums text-[#EBEBEB]">
+                  ~{result.lint_report.prompt_tokens} TOKENS
+                </span>
+                <span className="border border-[var(--line)] bg-[#0A0A0A] px-2 py-0.5 text-[var(--ink-2)]">
+                  {result.lint_report.budget_tier}
+                </span>
+                <span className="tabular-nums text-[var(--ink-3)]">
+                  INPUT ~{result.lint_report.input_tokens} → FORGED ~
+                  {result.lint_report.prompt_tokens} ({result.lint_report.prompt_chars} CHARS)
+                </span>
+              </div>
+              <span className="text-[var(--ink-2)]">
+                {result.lint_report.issues.length === 0
+                  ? "LINT: 0 CONTRADICTIONS"
+                  : `LINT: ${result.lint_report.issues.length} FLAG${result.lint_report.issues.length === 1 ? "" : "S"}`}
+              </span>
+            </div>
+
+            {result.lint_report.issues.length > 0 && (
+              <div className="space-y-1.5">
+                {result.lint_report.issues.map((issue) => (
+                  <div
+                    key={issue.id}
+                    className="flex flex-wrap items-center justify-between gap-2 border border-[var(--line-strong)] bg-[#161616] px-3 py-2 text-[11px]"
+                  >
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="font-mono text-[10px] font-medium tracking-[0.08em] text-[#EBEBEB] uppercase">
+                        [{issue.severity}] {issue.title}
+                      </div>
+                      <p className="text-[11px] text-[var(--ink-2)]">{issue.detail}</p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={isSynthesizing}
+                      onClick={() => onRefine(issue.resolution_hint)}
+                      className="shrink-0 border border-[var(--line-strong)] bg-[#0A0A0A] px-2.5 py-1 font-mono text-[9.5px] text-[#EBEBEB] uppercase hover:bg-[#EBEBEB] hover:text-[#0A0A0A] disabled:opacity-35"
+                    >
+                      RESOLVE
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* 6-Pillar 100% Prompt Quality Scale & Interactive Roadmap */}
         {result.completeness && (
@@ -697,27 +771,76 @@ export const PromptOutput: React.FC<PromptOutputProps> = ({
           </pre>
         )}
 
-        {/* Refinement Bar */}
-        <form
-          onSubmit={handleRefineSubmit}
-          className="flex items-center gap-3 border-t border-[var(--line)] bg-[#0A0A0A]/60 px-5 py-3"
-        >
-          <input
-            type="text"
-            value={refineText}
-            onChange={(e) => setRefineText(e.target.value)}
-            placeholder="Refine prompt (e.g. 'Make deeper / AAA', 'Shorter', 'Add rollback netcode', 'Exclude TAA')..."
-            className="flex-1 bg-transparent font-mono text-xs text-[#EBEBEB] placeholder-[var(--ink-3)] outline-none"
-          />
-          <button
-            type="submit"
-            disabled={!refineText.trim() || isSynthesizing}
-            className="inline-flex items-center gap-1.5 border border-[var(--line-strong)] px-3 py-1.5 font-mono text-[10px] tracking-[0.12em] text-[#EBEBEB] uppercase transition-colors hover:bg-[#EBEBEB] hover:text-[#0A0A0A] disabled:opacity-35"
+        {/* Refinement Bar + Follow-Up Correction Mode */}
+        <div className="border-t border-[var(--line)] bg-[#0A0A0A]/60">
+          <form
+            onSubmit={handleRefineSubmit}
+            className="flex flex-wrap items-center gap-3 px-5 py-3"
           >
-            <Send className="h-3 w-3" />
-            <span>APPLY</span>
-          </button>
-        </form>
+            <input
+              type="text"
+              value={refineText}
+              onChange={(e) => setRefineText(e.target.value)}
+              placeholder="Refine prompt (e.g. 'Make deeper / AAA', 'Shorter', 'Add rollback netcode', 'Exclude TAA')..."
+              className="min-w-[200px] flex-1 bg-transparent font-mono text-xs text-[#EBEBEB] placeholder-[var(--ink-3)] outline-none"
+            />
+            {onForgeCorrection && (
+              <button
+                type="button"
+                onClick={() => setCorrectionOpen((v) => !v)}
+                className={`border px-3 py-1.5 font-mono text-[10px] tracking-[0.1em] uppercase transition-colors ${
+                  correctionOpen
+                    ? "border-[#EBEBEB] bg-[#EBEBEB] font-medium text-[#0A0A0A]"
+                    : "border-[var(--line)] bg-[#161616] text-[var(--ink-2)] hover:border-[var(--line-strong)] hover:text-[#EBEBEB]"
+                }`}
+              >
+                {correctionOpen ? "HIDE CORRECTION" : "FIX AI OUTPUT"}
+              </button>
+            )}
+            <button
+              type="submit"
+              disabled={!refineText.trim() || isSynthesizing}
+              className="inline-flex items-center gap-1.5 border border-[var(--line-strong)] px-3 py-1.5 font-mono text-[10px] tracking-[0.12em] text-[#EBEBEB] uppercase transition-colors hover:bg-[#EBEBEB] hover:text-[#0A0A0A] disabled:opacity-35"
+            >
+              <Send className="h-3 w-3" />
+              <span>APPLY</span>
+            </button>
+          </form>
+
+          {onForgeCorrection && correctionOpen && (
+            <div className="space-y-2.5 border-t border-[var(--line)] bg-[#161616] px-5 py-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] tracking-[0.12em] text-[#EBEBEB] uppercase">
+                <span>FOLLOW-UP CORRECTION MODE // PASTE WHAT THE AI GOT WRONG</span>
+                <span className="text-[var(--ink-3)]">
+                  LOCKS PRIOR INVARIANTS · GENERATES SURGICAL DELTA PROMPT
+                </span>
+              </div>
+              <textarea
+                rows={3}
+                value={correctionText}
+                onChange={(e) => setCorrectionText(e.target.value)}
+                placeholder="Paste the error message, stack trace, wrong slide/design output, or broken behavior the AI produced..."
+                className="w-full resize-y border border-[var(--line)] bg-[#0A0A0A] p-2.5 font-mono text-xs text-[#EBEBEB] placeholder-[var(--ink-3)] outline-none focus:border-[var(--line-strong)]"
+              />
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  disabled={!correctionText.trim() || isSynthesizing}
+                  onClick={() => {
+                    const clean = correctionText.trim();
+                    if (!clean) return;
+                    onForgeCorrection(clean);
+                    setCorrectionText("");
+                    setCorrectionOpen(false);
+                  }}
+                  className="bg-[#EBEBEB] px-4 py-1.5 font-mono text-[10.5px] font-medium tracking-[0.1em] text-[#0A0A0A] uppercase hover:bg-white disabled:opacity-35"
+                >
+                  FORGE CORRECTION PROMPT -&gt;
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Star-Ranked Applicable GitHub Skills */}

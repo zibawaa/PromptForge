@@ -49,6 +49,8 @@ export interface AppSettings {
   terms_accepted_version: string;
   terms_accepted_at: string | null;
   client_install_id: string;
+  auto_scrub_secrets: boolean;
+  minimize_to_tray_on_close: boolean;
 }
 
 export interface KeywordEntry {
@@ -219,6 +221,10 @@ export interface SynthesizeRequest {
   target_ai?: TargetAi | string;
   game_brief?: GameBrief | null;
   web_brief?: WebBrief | null;
+  presentation_brief?: PresentationBrief | null;
+  bug_brief?: BugBrief | null;
+  context_attachments?: ContextAttachment[];
+  correction_feedback?: string | null;
   domain_override?: string | null;
   accepted_suggestion_ids?: string[];
   dismissed_suggestion_ids?: string[];
@@ -461,6 +467,8 @@ export interface SynthesizeResult {
   wording_upgrades: WordingUpgrade[];
   dictionary_matches: DictionaryMatch[];
   completeness?: CompletenessReport | null;
+  lint_report?: LintReport | null;
+  scrub_report?: ScrubReport | null;
   master_prompt: string;
   poteto_wrapped_prompt: string;
   upgrade_summary: string[];
@@ -500,5 +508,105 @@ export interface WhisperDownloadProgress {
   file: string;
   downloaded_bytes: number;
   total_bytes: number;
+  percent: number;
+}
+
+export interface ScrubFinding {
+  category: string;
+  count: number;
+  preview: string;
+}
+
+export interface ScrubReport {
+  had_secrets: boolean;
+  total_redactions: number;
+  findings: ScrubFinding[];
+}
+
+export interface ContextAttachment {
+  id: string;
+  name: string;
+  kind: "transcript" | "error_log" | "code" | "document" | string;
+  condensed_content: string;
+  summary: string;
+  original_chars: number;
+  word_count: number;
+  token_estimate: number;
+  redacted_secrets: number;
+}
+
+export interface LintIssue {
+  id: string;
+  severity: "warning" | "info" | string;
+  title: string;
+  detail: string;
+  resolution_hint: string;
+  conflict_terms: string[];
+}
+
+export interface LintReport {
+  input_tokens: number;
+  prompt_tokens: number;
+  prompt_chars: number;
+  target_ai: string;
+  budget_tier: "COMPACT" | "BALANCED" | "DETAILED" | "HEAVY" | string;
+  issues: LintIssue[];
+}
+
+export interface PresentationBrief {
+  deck_format: string;
+  slide_count: string;
+  audience: string;
+  visual_style: string;
+  narrative_arc: string;
+  required_assets: string[];
+  anti_ai_guardrails: string;
+}
+
+export interface BugBrief {
+  issue_type: string;
+  expected_behavior: string;
+  actual_behavior: string;
+  repro_steps: string;
+  error_or_stack_trace: string;
+  fix_target: string;
+}
+
+export interface VoiceMacro {
+  id: string;
+  name: string;
+  trigger_phrase: string;
+  target_ai: string | null;
+  target_mode: string | null;
+  engine_profile_id: string | null;
+  open_brief: "game" | "web" | "video" | "presentation" | "bug" | string | null;
+  extra_keywords: string[];
+  is_builtin: boolean;
+}
+
+export interface MatchedVoiceMacro {
+  macro_id: string;
+  name: string;
+  trigger_phrase: string;
+  target_ai: string | null;
+  target_mode: string | null;
+  engine_profile_id: string | null;
+  open_brief: string | null;
+  extra_keywords: string[];
+}
+
+export interface UpdateStatus {
+  current_version: string;
+  latest_version: string;
+  update_available: boolean;
+  can_auto_install: boolean;
+  release_notes: string;
+  download_url: string;
+  message: string;
+}
+
+export interface UpdateDownloadProgress {
+  downloaded: number;
+  total: number | null;
   percent: number;
 }

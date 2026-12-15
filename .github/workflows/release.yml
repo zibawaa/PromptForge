@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag to attach multi-OS installers to"
+        description: "Release tag to attach multi-OS installers and updater manifest to"
         required: false
-        default: "v0.1.0"
+        default: "v0.2.0"
 
 permissions:
   contents: write
@@ -31,20 +31,25 @@ jobs:
             artifact_name: bundle-windows-x64
             upload_paths: |
               src-tauri/target/release/bundle/nsis/*-setup.exe
+              src-tauri/target/release/bundle/nsis/*-setup.exe.sig
           - label: macos-aarch64
             os: macos-latest
             rust_target: aarch64-apple-darwin
-            bundles: dmg
+            bundles: dmg,app
             artifact_name: bundle-macos-aarch64
             upload_paths: |
               src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg
+              src-tauri/target/aarch64-apple-darwin/release/bundle/macos/PromptForge_macos-aarch64.app.tar.gz
+              src-tauri/target/aarch64-apple-darwin/release/bundle/macos/PromptForge_macos-aarch64.app.tar.gz.sig
           - label: macos-x64
             os: macos-latest
             rust_target: x86_64-apple-darwin
-            bundles: dmg
+            bundles: dmg,app
             artifact_name: bundle-macos-x64
             upload_paths: |
               src-tauri/target/x86_64-apple-darwin/release/bundle/dmg/*.dmg
+              src-tauri/target/x86_64-apple-darwin/release/bundle/macos/PromptForge_macos-x64.app.tar.gz
+              src-tauri/target/x86_64-apple-darwin/release/bundle/macos/PromptForge_macos-x64.app.tar.gz.sig
           - label: linux-x64
             os: ubuntu-22.04
             rust_target: x86_64-unknown-linux-gnu
@@ -54,6 +59,7 @@ jobs:
               src-tauri/target/release/bundle/deb/*.deb
               src-tauri/target/release/bundle/rpm/*.rpm
               src-tauri/target/release/bundle/appimage/*.AppImage
+              src-tauri/target/release/bundle/appimage/*.AppImage.sig
 
     steps:
       - name: Checkout repository
@@ -100,19 +106,34 @@ jobs:
       - name: Run Rust unit tests
         run: cargo test --manifest-path src-tauri/Cargo.toml --lib
 
-      - name: Build Windows installer
+      - name: Build Windows installer + signed updater artifact
         if: matrix.os == 'windows-latest'
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
         run: pnpm tauri build --bundles ${{ matrix.bundles }}
 
-      - name: Build macOS DMG (${{ matrix.rust_target }})
+      - name: Build macOS DMG + signed updater archive (${{ matrix.rust_target }})
         if: matrix.os == 'macos-latest'
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
         run: |
           pnpm tauri build --bundles ${{ matrix.bundles }} --target ${{ matrix.rust_target }} || (sleep 10 && pnpm tauri build --bundles ${{ matrix.bundles }} --target ${{ matrix.rust_target }})
+          MACOS_DIR="src-tauri/target/${{ matrix.rust_target }}/release/bundle/macos"
+          if [ -f "$MACOS_DIR/PromptForge.app.tar.gz" ]; then
+            mv "$MACOS_DIR/PromptForge.app.tar.gz" "$MACOS_DIR/PromptForge_${{ matrix.label }}.app.tar.gz"
+          fi
+          if [ -f "$MACOS_DIR/PromptForge.app.tar.gz.sig" ]; then
+            mv "$MACOS_DIR/PromptForge.app.tar.gz.sig" "$MACOS_DIR/PromptForge_${{ matrix.label }}.app.tar.gz.sig"
+          fi
 
-      - name: Build Linux bundles
+      - name: Build Linux bundles + signed AppImage updater
         if: matrix.os == 'ubuntu-22.04'
         env:
           NO_STRIP: "true"
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
         run: pnpm tauri build --bundles ${{ matrix.bundles }}
 
       - name: Check configured Windows signing credentials
@@ -165,7 +186,7 @@ jobs:
           path: ${{ matrix.upload_paths }}
 
   publish:
-    name: Publish Multi-OS Release
+    name: Publish Multi-OS Release & Updater Manifest
     needs: build
     runs-on: ubuntu-latest
     steps:
@@ -175,37 +196,102 @@ jobs:
           path: dist-release
           merge-multiple: true
 
-      - name: Flatten bundle directory and generate SHA256SUMS.txt
+      - name: Flatten bundles, build signed latest.json, and generate SHA256SUMS.txt
         shell: bash
         env:
           INPUT_TAG: ${{ inputs.tag }}
           GITHUB_REF_TYPE: ${{ github.ref_type }}
           GITHUB_REF_NAME: ${{ github.ref_name }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
         run: |
           find dist-release -mindepth 2 -type f -exec mv -t dist-release {} +
           find dist-release -mindepth 1 -type d -empty -delete
-          (cd dist-release && sha256sum * > SHA256SUMS.txt)
-          ls -lh dist-release
-          cat dist-release/SHA256SUMS.txt
+
           TAG="${INPUT_TAG:-}"
           if [ -z "$TAG" ]; then
             if [ "${GITHUB_REF_TYPE:-}" = "tag" ] && [ -n "${GITHUB_REF_NAME:-}" ]; then
               TAG="$GITHUB_REF_NAME"
             else
-              TAG="v0.1.0"
+              TAG="v0.2.0"
             fi
           fi
           echo "RELEASE_TAG=$TAG" >> "$GITHUB_ENV"
 
+          python3 - "$TAG" "$GITHUB_REPOSITORY" << 'PY'
+          import datetime, glob, json, os, sys
+          tag = sys.argv[1]
+          repo = sys.argv[2]
+          version = tag.lstrip("v")
+          base = f"https://github.com/{repo}/releases/download/{tag}"
+
+          def find_pair(pattern):
+              files = sorted(glob.glob(os.path.join("dist-release", pattern)))
+              for f in files:
+                  if f.endswith(".sig"):
+                      continue
+                  sig_path = f + ".sig"
+                  if os.path.exists(sig_path):
+                      with open(sig_path, "r", encoding="utf-8") as sf:
+                          sig = sf.read().strip()
+                      return os.path.basename(f), sig
+              return None, None
+
+          platforms = {}
+          win_f, win_sig = find_pair("*-setup.exe")
+          if win_f and win_sig:
+              platforms["windows-x86_64"] = {"signature": win_sig, "url": f"{base}/{win_f}"}
+          mac_arm_f, mac_arm_sig = find_pair("PromptForge_macos-aarch64.app.tar.gz")
+          if mac_arm_f and mac_arm_sig:
+              platforms["darwin-aarch64"] = {"signature": mac_arm_sig, "url": f"{base}/{mac_arm_f}"}
+          mac_x64_f, mac_x64_sig = find_pair("PromptForge_macos-x64.app.tar.gz")
+          if mac_x64_f and mac_x64_sig:
+              platforms["darwin-x86_64"] = {"signature": mac_x64_sig, "url": f"{base}/{mac_x64_f}"}
+          lin_f, lin_sig = find_pair("*.AppImage")
+          if lin_f and lin_sig:
+              platforms["linux-x86_64"] = {"signature": lin_sig, "url": f"{base}/{lin_f}"}
+
+          manifest = {
+              "version": version,
+              "notes": f"PromptForge {tag} — Local Secret Scrubber, Drag-and-Drop Context Attachments, Contradiction & Token Linter, Follow-Up Correction Mode, Presentation & Bug Briefs, Apple Silicon Metal Whisper, System Tray, Voice Macros, and Signed In-App Auto-Updater.",
+              "pub_date": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+              "platforms": platforms,
+          }
+          with open(os.path.join("dist-release", "latest.json"), "w", encoding="utf-8") as out:
+              json.dump(manifest, out, indent=2)
+          print("Generated latest.json with platforms:", list(platforms.keys()))
+          PY
+
+          (cd dist-release && sha256sum *.exe *.dmg *.AppImage *.deb *.rpm *.tar.gz 2>/dev/null > SHA256SUMS.txt || true)
+          ls -lh dist-release
+          cat dist-release/SHA256SUMS.txt
+
       - name: Attest multi-OS build provenance
         uses: actions/attest-build-provenance@v2
         with:
-          subject-path: dist-release/*
+          subject-path: |
+            dist-release/*.exe
+            dist-release/*.dmg
+            dist-release/*.AppImage
+            dist-release/*.deb
+            dist-release/*.rpm
+            dist-release/*.tar.gz
 
-      - name: Upload multi-OS assets to GitHub Release
+      - name: Upload multi-OS assets and updater manifest to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.RELEASE_TAG }}
           name: "PromptForge ${{ env.RELEASE_TAG }} — Windows, macOS & Linux"
+          body: |
+            ## PromptForge ${{ env.RELEASE_TAG }} (Windows · macOS Apple Silicon & Intel · Linux)
+
+            ### New in v0.2.0
+            - **Local Secret & PII Scrubber:** Automatically detects and redacts API keys, JWTs, credentials, emails, and private IPs before output, history, or private telemetry.
+            - **Drag-and-Drop Context Attachments (`.srt`, `.vtt`, `.log`, `.txt`, `.md`, Code):** Drop Clipchamp/YouTube transcripts, crash logs, or code files into Studio for automatic local condensation and grounding.
+            - **Prompt Contradiction & Token-Budget Linter:** Real-time per-AI token estimation + conflict detection with 1-click resolution.
+            - **Follow-Up / Fix AI Output Mode:** Paste wrong AI output or errors to forge a surgical delta correction prompt that locks prior invariants.
+            - **Presentation & Bug Triage Briefs (`01E` / `01F`):** Dedicated interactive builders for human-authentic slide decks and root-cause bug/perf triage.
+            - **Native macOS Metal + Accelerate Whisper:** GPU-accelerated local Whisper inference on Apple Silicon (`M1–M4`) out of the box.
+            - **System Tray / Menu Bar Background Mode + Voice Macros:** Instant background access plus spoken project triggers (e.g. `"for my roblox game"`).
+            - **Signed In-App Auto-Updater:** Cryptographically verified one-click updates via `latest.json` across Windows, macOS, and Linux.
           files: |
             dist-release/*

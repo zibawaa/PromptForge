@@ -162,6 +162,10 @@ pub fn format_blocks_for_target_ai(
                     "role" => "role",
                     "game_context" => "game_context",
                     "web_context" => "web_design_context",
+                    "presentation_context" => "presentation_brief",
+                    "bug_context" => "bug_triage",
+                    "attached_context" => "attached_context",
+                    "correction_delta" => "correction_delta",
                     "intent" => "objective",
                     "engine" => "codebase_context",
                     "techniques" => "technical_requirements",
@@ -186,6 +190,10 @@ pub fn format_blocks_for_target_ai(
             let role = find_block_body(&blocks, "role");
             let game_ctx = find_block_body(&blocks, "game_context");
             let web_ctx = find_block_body(&blocks, "web_context");
+            let pres_ctx = find_block_body(&blocks, "presentation_context");
+            let bug_ctx = find_block_body(&blocks, "bug_context");
+            let att_ctx = find_block_body(&blocks, "attached_context");
+            let corr_ctx = find_block_body(&blocks, "correction_delta");
             let intent_body = find_block_body(&blocks, "intent");
             let engine_body = find_block_body(&blocks, "engine");
             let tech_body = find_block_body(&blocks, "techniques");
@@ -220,6 +228,42 @@ pub fn format_blocks_for_target_ai(
                     index: "02C".to_string(),
                     title: "WEB DESIGN BRIEF".to_string(),
                     content: format!("# Web Design Brief\n<context>\n{w}\n</context>"),
+                    enabled: true,
+                });
+            }
+            if let Some(p) = pres_ctx {
+                out.push(PromptBlock {
+                    id: "presentation_context".to_string(),
+                    index: "02D".to_string(),
+                    title: "DECK BRIEF".to_string(),
+                    content: format!("# Presentation Brief\n<context>\n{p}\n</context>"),
+                    enabled: true,
+                });
+            }
+            if let Some(bg) = bug_ctx {
+                out.push(PromptBlock {
+                    id: "bug_context".to_string(),
+                    index: "02E".to_string(),
+                    title: "BUG TRIAGE".to_string(),
+                    content: format!("# Bug & Performance Triage\n<context>\n{bg}\n</context>"),
+                    enabled: true,
+                });
+            }
+            if let Some(at) = att_ctx {
+                out.push(PromptBlock {
+                    id: "attached_context".to_string(),
+                    index: "02F".to_string(),
+                    title: "ATTACHED CONTEXT".to_string(),
+                    content: format!("# Attached Context\n<context>\n{at}\n</context>"),
+                    enabled: true,
+                });
+            }
+            if let Some(cd) = corr_ctx {
+                out.push(PromptBlock {
+                    id: "correction_delta".to_string(),
+                    index: "02G".to_string(),
+                    title: "CORRECTION DELTA".to_string(),
+                    content: format!("# Correction & Delta Fix\n{cd}"),
                     enabled: true,
                 });
             }
@@ -322,6 +366,18 @@ pub fn format_blocks_for_target_ai(
             if let Some(w) = find_block_body(&blocks, "web_context") {
                 ctx_parts.push(w);
             }
+            if let Some(p) = find_block_body(&blocks, "presentation_context") {
+                ctx_parts.push(p);
+            }
+            if let Some(bg) = find_block_body(&blocks, "bug_context") {
+                ctx_parts.push(bg);
+            }
+            if let Some(at) = find_block_body(&blocks, "attached_context") {
+                ctx_parts.push(at);
+            }
+            if let Some(cd) = find_block_body(&blocks, "correction_delta") {
+                ctx_parts.push(cd);
+            }
             if let Some(e) = find_block_body(&blocks, "engine") {
                 ctx_parts.push(e);
             }
@@ -390,6 +446,18 @@ pub fn format_blocks_for_target_ai(
             }
             if let Some(w) = find_block_body(&blocks, "web_context") {
                 ctx_parts.push(w);
+            }
+            if let Some(p) = find_block_body(&blocks, "presentation_context") {
+                ctx_parts.push(p);
+            }
+            if let Some(bg) = find_block_body(&blocks, "bug_context") {
+                ctx_parts.push(bg);
+            }
+            if let Some(at) = find_block_body(&blocks, "attached_context") {
+                ctx_parts.push(at);
+            }
+            if let Some(cd) = find_block_body(&blocks, "correction_delta") {
+                ctx_parts.push(cd);
             }
             if let Some(e) = find_block_body(&blocks, "engine") {
                 ctx_parts.push(e);
@@ -466,6 +534,18 @@ pub fn format_blocks_for_target_ai(
             }
             if let Some(w) = find_block_body(&blocks, "web_context") {
                 ctx_parts.push(w);
+            }
+            if let Some(p) = find_block_body(&blocks, "presentation_context") {
+                ctx_parts.push(p);
+            }
+            if let Some(bg) = find_block_body(&blocks, "bug_context") {
+                ctx_parts.push(bg);
+            }
+            if let Some(at) = find_block_body(&blocks, "attached_context") {
+                ctx_parts.push(at);
+            }
+            if let Some(cd) = find_block_body(&blocks, "correction_delta") {
+                ctx_parts.push(cd);
             }
             if let Some(e) = find_block_body(&blocks, "engine") {
                 ctx_parts.push(e);

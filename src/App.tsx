@@ -1,11 +1,27 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Trash2, ArrowRight, Loader2 } from "lucide-react";
+import {
+  Trash2,
+  ArrowRight,
+  Loader2,
+  Paperclip,
+  X,
+  ShieldAlert,
+  Download,
+} from "lucide-react";
 
-import { api } from "./api";
+import { api, pickContextFile } from "./api";
+import {
+  BugBriefBuilder,
+  DEFAULT_BUG_BRIEF,
+} from "./components/BugBriefBuilder";
 import { DictionaryView } from "./components/DictionaryView";
 import { EngineScannerView } from "./components/EngineScannerView";
 import { MicRecorder } from "./components/MicRecorder";
 import { PrecisionEditor } from "./components/PrecisionEditor";
+import {
+  PresentationBriefBuilder,
+  DEFAULT_PRESENTATION_BRIEF,
+} from "./components/PresentationBriefBuilder";
 import { PromptOutput } from "./components/PromptOutput";
 import { PstackSkillsView } from "./components/PstackSkillsView";
 import { RecipeBar } from "./components/RecipeBar";
@@ -27,21 +43,27 @@ import {
 } from "./components/WebBriefBuilder";
 import type {
   AppSettings,
+  BugBrief,
+  ContextAttachment,
   EngineProfile,
   GameBrief,
+  LintReport,
   WebBrief,
   PipelineProgress,
   PrecisionReport,
   PrecisionSpan,
+  PresentationBrief,
   PromptSuggestion,
   PstackSkill,
   QualityPillar,
+  ScrubReport,
   SpeechRepairItem,
   StudioRecipe,
   SynthesizeRequest,
   SynthesizeResult,
   TargetAi,
   TargetMode,
+  UpdateStatus,
   VideoBrief,
   WhisperDownloadProgress,
   WhisperModelStatus,
@@ -78,7 +100,21 @@ const DEFAULT_SETTINGS: AppSettings = {
   terms_accepted_version: "",
   terms_accepted_at: null,
   client_install_id: "",
+  auto_scrub_secrets: true,
+  minimize_to_tray_on_close: true,
 };
+
+function hasExplicitPresentationIntent(text: string): boolean {
+  return /\b(presentation|powerpoint|pptx|slide deck|slides|keynote|google slides|pitch deck|speaker notes)\b/i.test(
+    text
+  );
+}
+
+function hasExplicitBugIntent(text: string): boolean {
+  return /\b(crash|crashes|crashing|panic|panicked|stack trace|traceback|exception|nullpointer|segfault|bug|broken|freezing|memory leak|fails to compile)\b/i.test(
+    text
+  );
+}
 
 function hasExplicitGameMakingIntent(text: string): boolean {
   const explicitGameMaking =
@@ -195,6 +231,27 @@ export function App() {
   const [webBriefOpen, setWebBriefOpen] = useState(false);
   const [webBriefManualOpen, setWebBriefManualOpen] = useState(false);
   const [webBriefDismissed, setWebBriefDismissed] = useState(false);
+  const [presentationBrief, setPresentationBrief] = useState<PresentationBrief>(
+    DEFAULT_PRESENTATION_BRIEF
+  );
+  const [presBriefOpen, setPresBriefOpen] = useState(false);
+  const [presBriefManualOpen, setPresBriefManualOpen] = useState(false);
+  const [presBriefDismissed, setPresBriefDismissed] = useState(false);
+  const [bugBrief, setBugBrief] = useState<BugBrief>(DEFAULT_BUG_BRIEF);
+  const [bugBriefOpen, setBugBriefOpen] = useState(false);
+  const [bugBriefManualOpen, setBugBriefManualOpen] = useState(false);
+  const [bugBriefDismissed, setBugBriefDismissed] = useState(false);
+  const [attachments, setAttachments] = useState<ContextAttachment[]>([]);
+  const [isDraggingFile, setIsDraggingFile] = useState(false);
+  const [liveScrubReport, setLiveScrubReport] = useState<ScrubReport | null>(
+    null
+  );
+  const [liveLintReport, setLiveLintReport] = useState<LintReport | null>(null);
+  const [appliedMacroNote, setAppliedMacroNote] = useState<string | null>(null);
+  const [updateNotice, setUpdateNotice] = useState<UpdateStatus | null>(null);
+  const [installingUpdate, setInstallingUpdate] = useState(false);
+  const [updateDownloadPct, setUpdateDownloadPct] = useState(0);
+  const lastAppliedMacroRef = useRef<string>("");
   const [activeProfileId, setActiveProfileId] = useState<string | null>(null);
   const [enableWebResearch, setEnableWebResearch] = useState(true);
   const [extraKeywords, setExtraKeywords] = useState<string[]>([]);
@@ -393,6 +450,7 @@ export function App() {
       nextExcluded?: string[];
       complexityOverrideNext?: number | null;
       refinementInstruction?: string;
+      correctionFeedback?: string;
       nextAcceptedIds?: string[];
       nextDismissedIds?: string[];
       domainOverrideNext?: string | null;
@@ -420,8 +478,12 @@ export function App() {
       setIsSynthesizing(true);
       setProgress({
         stage: "starting",
-        label: "RUNNING LOCAL WORDING ENGINE",
-        detail: "Cleaning speech, matching dictionary & domain rules...",
+        label: opts?.correctionFeedback
+          ? "FORGING SURGICAL AI CORRECTION"
+          : "RUNNING LOCAL WORDING ENGINE",
+        detail: opts?.correctionFeedback
+          ? "Locking prior invariants and isolating observed defect..."
+          : "Cleaning speech, scrubbing secrets, matching domain rules...",
         percent: 15,
       });
 
@@ -429,6 +491,12 @@ export function App() {
         videoBriefOpen || targetMode === "video_production";
       const includeWebBrief =
         !includeVideoBrief && (webBriefOpen || targetMode === "web_design");
+      const includePresBrief =
+        !includeVideoBrief &&
+        !includeWebBrief &&
+        (presBriefOpen || targetMode === "presentation");
+      const includeBugBrief =
+        !includeVideoBrief && !includeWebBrief && !includePresBrief && bugBriefOpen;
       const effectiveDomainOverride =
         opts?.domainOverrideNext !== undefined
           ? opts.domainOverrideNext
@@ -448,14 +516,24 @@ export function App() {
         excluded_keywords: opts?.nextExcluded ?? excludedKeywords,
         refinement_instruction: opts?.refinementInstruction ?? null,
         previous_prompt:
-          opts?.refinementInstruction && result ? result.master_prompt : null,
+          (opts?.refinementInstruction || opts?.correctionFeedback) && result
+            ? result.master_prompt
+            : null,
         video_brief: includeVideoBrief ? videoBrief : null,
         target_ai: targetAi,
         game_brief:
-          !includeVideoBrief && !includeWebBrief && gameBriefOpen
+          !includeVideoBrief &&
+          !includeWebBrief &&
+          !includePresBrief &&
+          !includeBugBrief &&
+          gameBriefOpen
             ? gameBrief
             : null,
         web_brief: includeWebBrief ? webBrief : null,
+        presentation_brief: includePresBrief ? presentationBrief : null,
+        bug_brief: includeBugBrief ? bugBrief : null,
+        context_attachments: attachments,
+        correction_feedback: opts?.correctionFeedback ?? null,
         domain_override: effectiveDomainOverride,
         accepted_suggestion_ids:
           opts?.nextAcceptedIds ?? acceptedSuggestionIds,
@@ -490,6 +568,11 @@ export function App() {
       gameBriefOpen,
       webBrief,
       webBriefOpen,
+      presentationBrief,
+      presBriefOpen,
+      bugBrief,
+      bugBriefOpen,
+      attachments,
       domainOverride,
       acceptedSuggestionIds,
       dismissedSuggestionIds,
@@ -638,6 +721,8 @@ export function App() {
     let unlistenLiveInterim: (() => void) | undefined;
     let unlistenVad: (() => void) | undefined;
     let unlistenHandoff: (() => void) | undefined;
+    let unlistenUpdatePct: (() => void) | undefined;
+    let unlistenTrayUpdate: (() => void) | undefined;
 
     (async () => {
       unlistenLevel = await api.onAudioLevel((ev) => {
@@ -668,9 +753,33 @@ export function App() {
         if (ev.result) setResult(ev.result);
         setNav("studio");
       });
+      unlistenUpdatePct = await api.onUpdateDownloadProgress((ev) => {
+        setUpdateDownloadPct(ev.percent);
+      });
+      unlistenTrayUpdate = await api.onTrayCheckUpdates(() => {
+        setNav("settings");
+        api
+          .checkForUpdates()
+          .then((st) => {
+            if (st.update_available) setUpdateNotice(st);
+          })
+          .catch(() => {});
+      });
     })();
 
+    const updateTimer = setTimeout(() => {
+      api
+        .checkForUpdates()
+        .then((st) => {
+          if (st.update_available) {
+            setUpdateNotice(st);
+          }
+        })
+        .catch(() => {});
+    }, 2800);
+
     return () => {
+      clearTimeout(updateTimer);
       unlistenLevel?.();
       unlistenProgress?.();
       unlistenWhisperDl?.();
@@ -678,6 +787,8 @@ export function App() {
       unlistenLiveInterim?.();
       unlistenVad?.();
       unlistenHandoff?.();
+      unlistenUpdatePct?.();
+      unlistenTrayUpdate?.();
     };
   }, []);
 
@@ -687,6 +798,10 @@ export function App() {
       setSuggestions([]);
       prevSuggCountRef.current = 0;
       setPrecisionReport(null);
+      setLiveScrubReport(null);
+      setLiveLintReport(null);
+      setAppliedMacroNote(null);
+      lastAppliedMacroRef.current = "";
       return;
     }
     const timer = setTimeout(() => {
@@ -710,6 +825,58 @@ export function App() {
         .analyzeWordingPrecision(combined, activeProfileId)
         .then(setPrecisionReport)
         .catch(() => {});
+
+      api
+        .scanSecrets(combined)
+        .then((rep) => setLiveScrubReport(rep.had_secrets ? rep : null))
+        .catch(() => {});
+
+      api
+        .lintPrompt(combined, "", targetAi, domainOverride ?? "")
+        .then(setLiveLintReport)
+        .catch(() => {});
+
+      api
+        .matchVoiceMacros(combined)
+        .then((hits) => {
+          const hit = hits[0];
+          if (!hit) return;
+          const sig = `${hit.macro_id}:${hit.trigger_phrase}`;
+          if (lastAppliedMacroRef.current === sig) return;
+          lastAppliedMacroRef.current = sig;
+          setAppliedMacroNote(`${hit.name} ("${hit.trigger_phrase}")`);
+          if (hit.target_ai) setTargetAi(hit.target_ai as TargetAi);
+          if (hit.target_mode) setTargetMode(hit.target_mode as TargetMode);
+          if (hit.engine_profile_id) setActiveProfileId(hit.engine_profile_id);
+          if (hit.open_brief === "game") {
+            setGameBriefDismissed(false);
+            setGameBriefOpen(true);
+          } else if (hit.open_brief === "web") {
+            setWebBriefDismissed(false);
+            setWebBriefOpen(true);
+          } else if (hit.open_brief === "video") {
+            setVideoBriefDismissed(false);
+            setVideoBriefOpen(true);
+          } else if (hit.open_brief === "presentation") {
+            setPresBriefDismissed(false);
+            setPresBriefOpen(true);
+          } else if (hit.open_brief === "bug") {
+            setBugBriefDismissed(false);
+            setBugBriefOpen(true);
+          }
+          if (hit.extra_keywords.length > 0) {
+            setExtraKeywords((prev) => {
+              const merged = [...prev];
+              for (const kw of hit.extra_keywords) {
+                if (!merged.some((k) => k.toLowerCase() === kw.toLowerCase())) {
+                  merged.push(kw);
+                }
+              }
+              return merged;
+            });
+          }
+        })
+        .catch(() => {});
     }, 320);
     return () => clearTimeout(timer);
   }, [
@@ -718,6 +885,8 @@ export function App() {
     activeProfileId,
     acceptedSuggestionIds,
     dismissedSuggestionIds,
+    targetAi,
+    domainOverride,
   ]);
 
   useEffect(() => {
@@ -725,6 +894,8 @@ export function App() {
     const hasVideoIntent = hasExplicitVideoCreationIntent(combined);
     const hasGameIntent = hasExplicitGameMakingIntent(combined);
     const hasWebIntent = hasExplicitWebDesignIntent(combined);
+    const hasPresIntent = hasExplicitPresentationIntent(combined);
+    const hasBugIntent = hasExplicitBugIntent(combined);
     if (!combined) {
       setVideoBriefDismissed(false);
       setVideoBriefManualOpen(false);
@@ -735,6 +906,12 @@ export function App() {
       setWebBriefDismissed(false);
       setWebBriefManualOpen(false);
       setWebBriefOpen(false);
+      setPresBriefDismissed(false);
+      setPresBriefManualOpen(false);
+      setPresBriefOpen(false);
+      setBugBriefDismissed(false);
+      setBugBriefManualOpen(false);
+      setBugBriefOpen(false);
     }
     if (targetMode === "video_production") {
       setVideoBriefOpen(true);
@@ -748,6 +925,7 @@ export function App() {
       if (!videoBriefManualOpen && videoBriefOpen) setVideoBriefOpen(false);
       if (!gameBriefManualOpen && gameBriefOpen) setGameBriefOpen(false);
       if (!webBriefManualOpen && webBriefOpen) setWebBriefOpen(false);
+      setPresBriefOpen(true);
       return;
     }
     if (hasVideoIntent && !videoBriefDismissed) {
@@ -756,7 +934,22 @@ export function App() {
     } else if (!hasVideoIntent && !videoBriefManualOpen && videoBriefOpen) {
       setVideoBriefOpen(false);
     }
-    if (!hasVideoIntent && hasGameIntent && !gameBriefDismissed) {
+    if (!hasVideoIntent && hasPresIntent && !presBriefDismissed) {
+      setPresBriefOpen(true);
+    } else if (!hasPresIntent && !presBriefManualOpen && presBriefOpen) {
+      setPresBriefOpen(false);
+    }
+    if (
+      !hasVideoIntent &&
+      !hasPresIntent &&
+      hasBugIntent &&
+      !bugBriefDismissed
+    ) {
+      setBugBriefOpen(true);
+    } else if (!hasBugIntent && !bugBriefManualOpen && bugBriefOpen) {
+      setBugBriefOpen(false);
+    }
+    if (!hasVideoIntent && !hasPresIntent && hasGameIntent && !gameBriefDismissed) {
       setGameBriefOpen(true);
     } else if (!hasGameIntent && !gameBriefManualOpen && gameBriefOpen) {
       setGameBriefOpen(false);
@@ -779,7 +972,54 @@ export function App() {
     webBriefDismissed,
     webBriefManualOpen,
     webBriefOpen,
+    presBriefDismissed,
+    presBriefManualOpen,
+    presBriefOpen,
+    bugBriefDismissed,
+    bugBriefManualOpen,
+    bugBriefOpen,
   ]);
+
+  const handleAttachContextFile = async () => {
+    try {
+      const path = await pickContextFile();
+      if (!path) return;
+      const parsed = await api.parseContextAttachment({ filePath: path });
+      setAttachments((prev) => [...prev.slice(-3), parsed]);
+    } catch (err) {
+      setErrorMsg(`Attachment error: ${String(err)}`);
+    }
+  };
+
+  const handleDropContextFiles = async (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setIsDraggingFile(false);
+    const files = Array.from(e.dataTransfer.files ?? []);
+    if (files.length === 0) return;
+    for (const file of files.slice(0, 4)) {
+      try {
+        const text = await file.text();
+        if (!text.trim()) continue;
+        const parsed = await api.parseContextAttachment({
+          rawText: text,
+          fileName: file.name,
+        });
+        setAttachments((prev) => [...prev.slice(-3), parsed]);
+      } catch (err) {
+        setErrorMsg(`Failed parsing ${file.name}: ${String(err)}`);
+      }
+    }
+  };
+
+  const handleInstallBannerUpdate = async () => {
+    setInstallingUpdate(true);
+    try {
+      await api.installUpdate();
+    } catch (err) {
+      setErrorMsg(`Auto-update error: ${String(err)}`);
+      setInstallingUpdate(false);
+    }
+  };
 
   const handleDownloadWhisper = useCallback(
     async (modelOverride?: string) => {
@@ -1122,6 +1362,48 @@ export function App() {
       {/* Main Scrollable Canvas */}
       <main className="flex-1 overflow-y-auto px-6 py-6 sm:px-8">
         <div className="mx-auto max-w-5xl space-y-5">
+          {updateNotice?.update_available && (
+            <div className="flex flex-wrap items-center justify-between gap-3 border border-[#EBEBEB] bg-[#161616] px-4 py-2.5 font-mono text-[11px] text-[#EBEBEB]">
+              <div className="flex items-center gap-2">
+                <Download className="h-3.5 w-3.5 shrink-0" />
+                <span>
+                  UPDATE AVAILABLE: v{updateNotice.latest_version} (CURRENT v
+                  {updateNotice.current_version}) — {updateNotice.message}
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                {updateNotice.can_auto_install ? (
+                  <button
+                    type="button"
+                    disabled={installingUpdate}
+                    onClick={() => void handleInstallBannerUpdate()}
+                    className="bg-[#EBEBEB] px-3 py-1 text-[10px] font-medium text-[#0A0A0A] uppercase hover:bg-white disabled:opacity-45"
+                  >
+                    {installingUpdate
+                      ? `INSTALLING ${updateDownloadPct}%`
+                      : "INSTALL & RESTART"}
+                  </button>
+                ) : (
+                  <a
+                    href={updateNotice.download_url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="bg-[#EBEBEB] px-3 py-1 text-[10px] font-medium text-[#0A0A0A] uppercase hover:bg-white"
+                  >
+                    DOWNLOAD RELEASE
+                  </a>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setUpdateNotice(null)}
+                  className="text-[10px] text-[var(--ink-3)] uppercase hover:text-[#EBEBEB]"
+                >
+                  DISMISS
+                </button>
+              </div>
+            </div>
+          )}
+
           {errorMsg && (
             <div className="flex items-start justify-between gap-3 border border-[#EBEBEB] bg-[#161616] px-4 py-3 font-mono text-xs text-[#EBEBEB]">
               <span>! {errorMsg}</span>
@@ -1178,8 +1460,20 @@ export function App() {
                 onPickSample={(sample) => setTranscript(sample)}
               />
 
-              {/* Spoken / Draft Wording Instrument Sheet */}
-              <div className="border border-[var(--line)] bg-[#161616]">
+              {/* Spoken / Draft Wording Instrument Sheet (supports Drag & Drop files) */}
+              <div
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setIsDraggingFile(true);
+                }}
+                onDragLeave={() => setIsDraggingFile(false)}
+                onDrop={(e) => void handleDropContextFiles(e)}
+                className={`border bg-[#161616] transition-colors ${
+                  isDraggingFile
+                    ? "border-[#EBEBEB]"
+                    : "border-[var(--line)]"
+                }`}
+              >
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--line)] px-5 py-2.5">
                   <div className="flex flex-wrap items-center gap-3 font-mono text-[10px] tracking-[0.14em] text-[var(--ink-2)] uppercase">
                     <span>01 // SPOKEN INPUT</span>
@@ -1211,6 +1505,17 @@ export function App() {
                     )}
                   </div>
                   <div className="flex items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => void handleAttachContextFile()}
+                      title="Attach .srt, .vtt, .txt, .md, .log, or code file (or drag & drop anywhere here)"
+                      className="inline-flex items-center gap-1 border border-[var(--line)] bg-[#0A0A0A] px-2 py-0.5 font-mono text-[10px] tracking-[0.1em] text-[var(--ink-2)] uppercase hover:border-[var(--line-strong)] hover:text-[#EBEBEB]"
+                    >
+                      <Paperclip className="h-3 w-3" />
+                      <span>
+                        ATTACH FILE{attachments.length > 0 ? ` (${attachments.length})` : ""}
+                      </span>
+                    </button>
                     {transcript.trim() && !isRecording && !isTranscribing && (
                       <button
                         type="button"
@@ -1245,6 +1550,15 @@ export function App() {
                           setWebBriefDismissed(false);
                           setWebBriefOpen(false);
                           setWebBriefManualOpen(false);
+                          setPresBriefDismissed(false);
+                          setPresBriefOpen(false);
+                          setPresBriefManualOpen(false);
+                          setBugBriefDismissed(false);
+                          setBugBriefOpen(false);
+                          setBugBriefManualOpen(false);
+                          setAttachments([]);
+                          setAppliedMacroNote(null);
+                          lastAppliedMacroRef.current = "";
                           if (targetMode !== "video_production") {
                             setVideoBriefOpen(false);
                           }
@@ -1281,6 +1595,81 @@ export function App() {
                     ))}
                   </div>
                 )}
+
+                {liveScrubReport?.had_secrets && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#EBEBEB] bg-[#0A0A0A] px-5 py-2 font-mono text-[10px] text-[#EBEBEB] uppercase">
+                    <span className="inline-flex items-center gap-1.5 font-medium">
+                      <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
+                      SECRET SCRUBBER ARMED: {liveScrubReport.total_redactions} SENSITIVE ITEM
+                      {liveScrubReport.total_redactions === 1 ? "" : "S"} DETECTED (
+                      {liveScrubReport.findings.map((f) => f.category).join(", ")}) — WILL BE
+                      REDACTED AUTOMATICALLY
+                    </span>
+                  </div>
+                )}
+
+                {appliedMacroNote && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--line)] bg-[#0A0A0A]/80 px-5 py-1.5 font-mono text-[10px] text-[var(--ink-2)] uppercase">
+                    <span>VOICE MACRO TRIGGERED: {appliedMacroNote}</span>
+                    <button
+                      type="button"
+                      onClick={() => setAppliedMacroNote(null)}
+                      className="text-[var(--ink-3)] hover:text-[#EBEBEB]"
+                    >
+                      DISMISS
+                    </button>
+                  </div>
+                )}
+
+                {attachments.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5 border-b border-[var(--line)] bg-[#0A0A0A]/65 px-5 py-2 font-mono text-[10px]">
+                    <span className="text-[var(--ink-3)] uppercase">ATTACHED:</span>
+                    {attachments.map((att) => (
+                      <span
+                        key={att.id}
+                        title={att.summary}
+                        className="inline-flex items-center gap-1.5 border border-[var(--line-strong)] bg-[#161616] px-2 py-0.5 text-[#EBEBEB]"
+                      >
+                        <span className="uppercase text-[var(--ink-3)]">{att.kind}</span>
+                        <span>{att.name}</span>
+                        <span className="tabular-nums text-[var(--ink-3)]">
+                          ~{att.token_estimate}t
+                        </span>
+                        {att.redacted_secrets > 0 && (
+                          <span className="border border-[#EBEBEB] px-1 text-[9px]">
+                            {att.redacted_secrets} SCRUBBED
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setAttachments((prev) => prev.filter((a) => a.id !== att.id))
+                          }
+                          className="text-[var(--ink-3)] hover:text-[#EBEBEB]"
+                        >
+                          <X className="h-2.5 w-2.5" />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                {liveLintReport &&
+                  (liveLintReport.issues.length > 0 || liveLintReport.input_tokens > 0) && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--line)] bg-[#0A0A0A]/40 px-5 py-1.5 font-mono text-[10px] text-[var(--ink-3)] uppercase">
+                      <span className="tabular-nums">
+                        LIVE EST: ~{liveLintReport.input_tokens} INPUT TOKENS (
+                        {targetAi.toUpperCase()})
+                      </span>
+                      {liveLintReport.issues.length > 0 ? (
+                        <span className="text-[#EBEBEB]">
+                          ! {liveLintReport.issues[0].title}
+                        </span>
+                      ) : (
+                        <span>LINT: CLEAN · DROP .SRT / .LOG / CODE FILES TO ATTACH</span>
+                      )}
+                    </div>
+                  )}
 
                 {isRecording || isTranscribing ? (
                   <div className="min-h-[120px] w-full bg-[#0A0A0A]/60 p-5 text-[14px] leading-relaxed">
@@ -1520,6 +1909,50 @@ export function App() {
                     >
                       WEB BRIEF
                     </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (presBriefOpen) {
+                          setPresBriefOpen(false);
+                          setPresBriefManualOpen(false);
+                          setPresBriefDismissed(true);
+                        } else {
+                          setPresBriefDismissed(false);
+                          setPresBriefManualOpen(true);
+                          setPresBriefOpen(true);
+                        }
+                      }}
+                      className={`border px-2.5 py-1.5 font-mono text-[10px] tracking-[0.08em] uppercase transition-colors ${
+                        presBriefOpen || targetMode === "presentation"
+                          ? "border-[#EBEBEB] bg-[#EBEBEB] font-medium text-[#0A0A0A]"
+                          : "border-[var(--line)] bg-[#0A0A0A] text-[var(--ink-2)] hover:border-[var(--line-strong)] hover:text-[#EBEBEB]"
+                      }`}
+                    >
+                      DECK BRIEF
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (bugBriefOpen) {
+                          setBugBriefOpen(false);
+                          setBugBriefManualOpen(false);
+                          setBugBriefDismissed(true);
+                        } else {
+                          setBugBriefDismissed(false);
+                          setBugBriefManualOpen(true);
+                          setBugBriefOpen(true);
+                        }
+                      }}
+                      className={`border px-2.5 py-1.5 font-mono text-[10px] tracking-[0.08em] uppercase transition-colors ${
+                        bugBriefOpen
+                          ? "border-[#EBEBEB] bg-[#EBEBEB] font-medium text-[#0A0A0A]"
+                          : "border-[var(--line)] bg-[#0A0A0A] text-[var(--ink-2)] hover:border-[var(--line-strong)] hover:text-[#EBEBEB]"
+                      }`}
+                    >
+                      BUG BRIEF
+                    </button>
                   </div>
 
                   <button
@@ -1595,6 +2028,44 @@ export function App() {
                   />
                 )}
 
+              {!(videoBriefOpen || targetMode === "video_production") &&
+                !(webBriefOpen || targetMode === "web_design") &&
+                (presBriefOpen || targetMode === "presentation") && (
+                  <PresentationBriefBuilder
+                    value={presentationBrief}
+                    autoDetected={
+                      targetMode !== "presentation" && !presBriefManualOpen
+                    }
+                    onChange={setPresentationBrief}
+                    onReset={() => setPresentationBrief(DEFAULT_PRESENTATION_BRIEF)}
+                    onCollapse={() => {
+                      setPresBriefOpen(false);
+                      setPresBriefManualOpen(false);
+                      setPresBriefDismissed(true);
+                      if (targetMode === "presentation") {
+                        setTargetMode("coding_agent");
+                      }
+                    }}
+                  />
+                )}
+
+              {!(videoBriefOpen || targetMode === "video_production") &&
+                !(webBriefOpen || targetMode === "web_design") &&
+                !(presBriefOpen || targetMode === "presentation") &&
+                bugBriefOpen && (
+                  <BugBriefBuilder
+                    value={bugBrief}
+                    autoDetected={!bugBriefManualOpen}
+                    onChange={setBugBrief}
+                    onReset={() => setBugBrief(DEFAULT_BUG_BRIEF)}
+                    onCollapse={() => {
+                      setBugBriefOpen(false);
+                      setBugBriefManualOpen(false);
+                      setBugBriefDismissed(true);
+                    }}
+                  />
+                )}
+
               {/* Interactive Suggestion Popups */}
               <SuggestionPopups
                 suggestions={suggestions}
@@ -1639,6 +2110,9 @@ export function App() {
                   onRestoreExcludedKeyword={handleRestoreExcludedKeyword}
                   onRefine={(instruction) =>
                     void runSynthesize({ refinementInstruction: instruction })
+                  }
+                  onForgeCorrection={(feedback) =>
+                    void runSynthesize({ correctionFeedback: feedback })
                   }
                   onSwitchDomain={handleSwitchDomain}
                   onOpenRoadmapQuestion={handleOpenRoadmapQuestion}
@@ -1760,6 +2234,7 @@ export function App() {
           {nav === "settings" && (
             <SettingsModal
               settings={settings}
+              profiles={profiles}
               whisperStatus={whisperStatus}
               isDownloadingWhisper={isDownloadingWhisper}
               whisperProgress={whisperProgress}
@@ -1798,6 +2273,7 @@ export function App() {
       {showSettingsModal && (
         <SettingsModal
           settings={settings}
+          profiles={profiles}
           whisperStatus={whisperStatus}
           isDownloadingWhisper={isDownloadingWhisper}
           whisperProgress={whisperProgress}
