@@ -1,0 +1,345 @@
+use std::collections::HashSet;
+
+use crate::dictionary::{self, DictEntry};
+use crate::domains;
+use crate::memory;
+use crate::models::{EngineProfile, MemoryStore, PromptSuggestion};
+use crate::storage;
+
+/// Generates interactive "Do you mean...?" and "What about...?" suggestion popups from spoken/draft text.
+pub fn generate_suggestions(
+    transcript: &str,
+    profile: Option<&EngineProfile>,
+    accepted_ids: &[String],
+    dismissed_ids: &[String],
+) -> Vec<PromptSuggestion> {
+    let mem = storage::load_memory();
+    generate_suggestions_with_memory(transcript, profile, accepted_ids, dismissed_ids, &mem)
+}
+
+pub fn generate_suggestions_with_memory(
+    transcript: &str,
+    profile: Option<&EngineProfile>,
+    accepted_ids: &[String],
+    dismissed_ids: &[String],
+    mem: &MemoryStore,
+) -> Vec<PromptSuggestion> {
+    let clean = transcript.trim();
+    if clean.len() < 4 {
+        return Vec::new();
+    }
+
+    let lower = clean.to_lowercase();
+    let accepted_set: HashSet<String> = accepted_ids
+        .iter()
+        .map(|s| s.trim().to_lowercase())
+        .filter(|s| !s.is_empty())
+        .collect();
+    let dismissed_set: HashSet<String> = dismissed_ids
+        .iter()
+        .map(|s| s.trim().to_lowercase())
+        .filter(|s| !s.is_empty())
+        .collect();
+
+    let matched_domains = domains::classify_domains(clean, profile);
+    let domain_ids: Vec<&str> = matched_domains.iter().map(|(d, _)| d.id).collect();
+    let dict_matches = dictionary::match_spoken_words(clean, &domain_ids, profile, 8);
+
+    let context_noun = if domain_ids.contains(&"video_production") {
+        "video"
+    } else if lower.contains("game")
+        || profile
+            .map(|p| !p.detected_engines.is_empty())
+            .unwrap_or(false)
+    {
+        "game"
+    } else if lower.contains("shader") || lower.contains("render") {
+        "renderer"
+    } else {
+        "project"
+    };
+
+    let mut out: Vec<PromptSuggestion> = Vec::new();
+    let mut seen_ids: HashSet<String> = HashSet::new();
+
+    let is_blocked = |entry: &DictEntry| -> bool {
+        let id_l = entry.id.to_lowercase();
+        let can_l = entry.canonical.to_lowercase();
+        accepted_set.contains(&id_l)
+            || accepted_set.contains(&can_l)
+            || dismissed_set.contains(&id_l)
+            || dismissed_set.contains(&can_l)
+            || memory::is_term_suppressed(mem, entry.canonical)
+    };
+
+    // 1. Direct "Do you mean you want <Canonical>?" popups for fuzzy/casual/ambiguous/engine_symbol matches
+    for m in &dict_matches {
+        if m.match_kind == "engine_symbol" {
+            let sym_id = format!("sym_{}", m.canonical.to_lowercase());
+            let sym_lower = m.canonical.to_lowercase();
+            if accepted_set.contains(&sym_id)
+                || accepted_set.contains(&sym_lower)
+                || dismissed_set.contains(&sym_id)
+                || dismissed_set.contains(&sym_lower)
+                || !seen_ids.insert(sym_id.clone())
+            {
+                continue;
+            }
+            if transcript.contains(&m.canonical) {
+                continue;
+            }
+            let engine_label = profile
+                .map(|p| p.name.as_str())
+                .unwrap_or(context_noun);
+            out.push(PromptSuggestion {
+                id: sym_id,
+                term: m.canonical.clone(),
+                question: format!(
+                    "Do you mean `{}` in your scanned {} codebase?",
+                    m.canonical, engine_label
+                ),
+                why_suggested: format!("Matched \"{}\" — {}", m.spoken_token, m.definition),
+                category: "clarify".to_string(),
+                inject_keyword: m.canonical.clone(),
+                inject_clause: m.prompt_phrase.clone(),
+            });
+            continue;
+        }
+
+        let Some(entry) = dictionary::find_entry_by_canonical(&m.canonical) else {
+            continue;
+        };
+        if is_blocked(entry) || !seen_ids.insert(entry.id.to_string()) {
+            continue;
+        }
+
+        // Skip prompting if the user already explicitly typed/said the full canonical term
+        let canonical_base = entry
+            .canonical
+            .split('(')
+            .next()
+            .unwrap_or(entry.canonical)
+            .trim()
+            .to_lowercase();
+        let already_explicit = m.match_kind == "exact" && lower.contains(&canonical_base);
+        if already_explicit && m.spoken_token.len() >= 8 {
+            continue;
+        }
+
+        let question = if m.match_kind == "fuzzy" {
+            format!(
+                "Did you mean \"{}\" -> Do you want {} in your {}?",
+                entry.canonical, entry.canonical, context_noun
+            )
+        } else {
+            format!(
+                "Do you mean you want {} in your {}?",
+                entry.canonical, context_noun
+            )
+        };
+
+        out.push(PromptSuggestion {
+            id: entry.id.to_string(),
+            term: entry.canonical.to_string(),
+            question,
+            why_suggested: format!(
+                "Matched \"{}\" — {}",
+                m.spoken_token, entry.definition
+            ),
+            category: "clarify".to_string(),
+            inject_keyword: entry.canonical.to_string(),
+            inject_clause: entry.prompt_phrase.to_string(),
+        });
+    }
+
+    // 2. Companion "What about this?" suggestions from matched AND already-accepted concepts
+    let mut anchor_entries: Vec<&DictEntry> = dict_matches
+        .iter()
+        .filter_map(|m| dictionary::find_entry_by_canonical(&m.canonical))
+        .collect();
+
+    for acc in accepted_ids {
+        if let Some(e) = dictionary::find_entry_by_id(acc)
+            .or_else(|| dictionary::find_entry_by_canonical(acc))
+        {
+            if !anchor_entries.iter().any(|existing| existing.id == e.id) {
+                anchor_entries.push(e);
+            }
+        }
+    }
+
+    for parent in anchor_entries {
+        for &comp_id in parent.companions {
+            let Some(comp) = dictionary::find_entry_by_id(comp_id) else {
+                continue;
+            };
+            if is_blocked(comp) || !seen_ids.insert(comp.id.to_string()) {
+                continue;
+            }
+            let comp_base = comp
+                .canonical
+                .split('(')
+                .next()
+                .unwrap_or(comp.canonical)
+                .trim()
+                .to_lowercase();
+            if lower.contains(&comp_base) {
+                continue;
+            }
+
+            out.push(PromptSuggestion {
+                id: comp.id.to_string(),
+                term: comp.canonical.to_string(),
+                question: format!(
+                    "What about {} — is this what you need alongside {}?",
+                    comp.canonical, parent.canonical
+                ),
+                why_suggested: comp.definition.to_string(),
+                category: "companion".to_string(),
+                inject_keyword: comp.canonical.to_string(),
+                inject_clause: comp.prompt_phrase.to_string(),
+            });
+        }
+    }
+
+    // 3. Video Director Questions: prompt for 3D/2D dimension, colors, storyboard, camera/action, and format when missing
+    let is_video_intent = domain_ids.contains(&"video_production")
+        || ["video", "trailer", "animation", "short film", "commercial", "cutscene", "reel", "clip", "storyboard"]
+            .iter()
+            .any(|kw| lower.contains(kw));
+    if is_video_intent {
+        let has_any = |terms: &[&str]| terms.iter().any(|t| lower.contains(t));
+        let video_questions: &[(&str, &str, &str, &str, &str, &[&str])] = &[
+            (
+                "video_dim_3d_2d",
+                "3D CGI vs 2D Animation",
+                "Should this video be 3D CGI, 2D animation, or live-action?",
+                "Clarifies the core rendering pipeline, textures, depth, and motion style before forging",
+                "3D CGI with stylized cinema shading and realistic volumetric depth",
+                &["3d", "2d", "live-action", "live action", "stop-motion", "cgi", "anime"],
+            ),
+            (
+                "video_color_script",
+                "Color Palette & Lighting Mood",
+                "What color palette and lighting mood do you want for this video?",
+                "Locks the dominant palette, accent tones, and shadow/highlight lighting contrast",
+                "high-contrast noir palette with electric teal-and-amber rim lighting and moody shadow falloff",
+                &["color", "colour", "palette", "noir", "neon", "pastel", "monochrome", "golden hour"],
+            ),
+            (
+                "video_storyboard",
+                "Storyboard / Shot List",
+                "Do you have a storyboard, or should PromptForge generate a shot-by-shot breakdown?",
+                "Structures timecoded shots, framing scales, and transitions rather than a single vague scene",
+                "a 4-beat timecoded shot-by-shot storyboard with establishing hook, escalation, climax, and end frame",
+                &["storyboard", "shot list", "scene 1", "beat-by-beat"],
+            ),
+            (
+                "video_camera_action",
+                "Action & Camera Motion",
+                "What should happen on screen and how should the camera move (dolly, tracking, aerial, static)?",
+                "Ensures dynamic visual storytelling and explicit camera trajectory across every beat",
+                "purposeful tracking camera trajectory following a clear action arc and motivated match-cut transition",
+                &["dolly", "tracking shot", "drone", "handheld", "pan", "orbit", "camera move"],
+            ),
+            (
+                "video_format_specs",
+                "Aspect Ratio, Duration & Pacing",
+                "What aspect ratio, duration, and pacing do you want (e.g., 16:9 widescreen, 9:16 vertical, 15s @ 24fps)?",
+                "Sets delivery frame geometry, runtime budget, and temporal cadence upfront",
+                "16:9 widescreen cinema framing, 15-second tight runtime cut at 24fps",
+                &["16:9", "9:16", "2.39:1", "24fps", "60fps", "seconds", "duration"],
+            ),
+        ];
+
+        for &(qid, term, question, why, clause, skip_terms) in video_questions {
+            if accepted_set.contains(qid)
+                || accepted_set.contains(&term.to_lowercase())
+                || dismissed_set.contains(qid)
+                || dismissed_set.contains(&term.to_lowercase())
+                || has_any(skip_terms)
+                || !seen_ids.insert(qid.to_string())
+            {
+                continue;
+            }
+            out.push(PromptSuggestion {
+                id: qid.to_string(),
+                term: term.to_string(),
+                question: question.to_string(),
+                why_suggested: why.to_string(),
+                category: "video".to_string(),
+                inject_keyword: term.to_string(),
+                inject_clause: clause.to_string(),
+            });
+        }
+    }
+
+    // Rank suggestions using adaptive memory boosts + clarify priority before truncating
+    let mut ranked: Vec<(i32, usize, PromptSuggestion)> = out
+        .into_iter()
+        .enumerate()
+        .map(|(idx, s)| {
+            let base_prio = if s.category == "video" {
+                20
+            } else if s.category == "clarify" {
+                10
+            } else {
+                0
+            };
+            let mem_delta = memory::term_score_delta(mem, &s.term);
+            (base_prio + mem_delta, idx, s)
+        })
+        .collect();
+    ranked.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+    ranked.into_iter().take(4).map(|(_, _, s)| s).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn suggests_global_illumination_question_for_bouncing_light_in_game() {
+        let sugs = generate_suggestions_with_memory(
+            "I want realistic bouncing light and good lighting in my game",
+            None,
+            &[],
+            &[],
+            &MemoryStore::default(),
+        );
+        assert!(sugs.iter().any(|s| s.id == "global_illumination"));
+        let gi = sugs.iter().find(|s| s.id == "global_illumination").unwrap();
+        assert!(gi.question.contains("Global Illumination (GI)"));
+        assert!(gi.question.contains("game"));
+    }
+
+    #[test]
+    fn suggests_companions_after_accepting_and_skips_dismissed() {
+        let sugs = generate_suggestions_with_memory(
+            "I want realistic lighting in my game",
+            None,
+            &["global_illumination".to_string()],
+            &["ambient_occlusion".to_string()],
+            &MemoryStore::default(),
+        );
+        assert!(!sugs.iter().any(|s| s.id == "global_illumination"));
+        assert!(!sugs.iter().any(|s| s.id == "ambient_occlusion"));
+        assert!(sugs
+            .iter()
+            .any(|s| s.id == "aces_tonemapping" || s.id == "cascaded_shadows"));
+    }
+
+    #[test]
+    fn suggests_video_director_questions_for_casual_video_prompt() {
+        let sugs = generate_suggestions_with_memory(
+            "I want to make a cool trailer video about a robot",
+            None,
+            &[],
+            &[],
+            &MemoryStore::default(),
+        );
+        assert!(sugs.iter().any(|s| s.id == "video_dim_3d_2d"));
+        assert!(sugs.iter().any(|s| s.id == "video_color_script"));
+        assert!(sugs.iter().any(|s| s.id == "video_storyboard"));
+    }
+}

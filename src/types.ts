@@ -1,0 +1,383 @@
+export type WhisperEngine = "builtin" | "faster_whisper_cuda" | "python_cli";
+export type WhisperModelId = "tiny.en" | "base.en" | "small.en" | "large-v3-turbo";
+export type TargetMode =
+  | "coding_agent"
+  | "deep_spec"
+  | "expert_general"
+  | "creative_visual"
+  | "video_production";
+
+export interface AppSettings {
+  whisper_engine: WhisperEngine | string;
+  whisper_model: WhisperModelId | string;
+  whisper_python_device: string;
+  enable_web_research: boolean;
+  strict_unslop: boolean;
+  pstack_repo: string;
+  pstack_branch: string;
+  pstack_path: string;
+  github_token: string | null;
+  selected_mic: string | null;
+  hotkey: string;
+  mic_monitor_enabled: boolean;
+  mic_monitor_volume: number;
+  noise_suppression_enabled: boolean;
+  hud_mode_enabled: boolean;
+  auto_paste_enabled: boolean;
+  vad_auto_stop_enabled: boolean;
+  vad_silence_ms: number;
+  sound_effects_enabled: boolean;
+  whisper_prefer_gpu: boolean;
+  auto_repair_speech: boolean;
+  hub_url: string;
+  hub_anon_key: string;
+  hub_author_handle: string;
+  hub_auto_sync: boolean;
+  hub_contribute_learnings: boolean;
+  terms_accepted: boolean;
+  terms_accepted_version: string;
+  terms_accepted_at: string | null;
+  client_install_id: string;
+}
+
+export interface KeywordEntry {
+  term: string;
+  category: string;
+  weight: number;
+}
+
+export interface EngineProfile {
+  id: string;
+  name: string;
+  root_path: string;
+  detected_engines: string[];
+  primary_languages: string[];
+  file_count: number;
+  scanned_at: string;
+  subsystems: string[];
+  keywords: KeywordEntry[];
+  symbols: string[];
+  architecture_notes: string[];
+}
+
+export interface PstackSkill {
+  id: string;
+  name: string;
+  description: string;
+  source_path: string;
+  content: string;
+  tags: string[];
+  is_builtin: boolean;
+}
+
+export interface IntentAnalysis {
+  detected_domain: string;
+  sub_domain: string;
+  inferred_complexity: number;
+  complexity_rationale: string;
+  implicit_requirements: string[];
+  assumptions: string[];
+  suggested_queries: string[];
+  recommended_skills: string[];
+  target_ai_type: string;
+}
+
+export interface ResearchFinding {
+  query: string;
+  title: string;
+  url: string;
+  snippet: string;
+}
+
+export interface ResearchBrief {
+  techniques: string[];
+  pro_keywords: string[];
+  anti_patterns: string[];
+  sources: ResearchFinding[];
+}
+
+export interface WordingUpgrade {
+  original: string;
+  upgraded: string;
+  reason: string;
+}
+
+export interface DictionaryMatch {
+  spoken_token: string;
+  canonical: string;
+  prompt_phrase: string;
+  definition: string;
+  domain: string;
+  score: number;
+  match_kind: string;
+}
+
+export interface PromptSuggestion {
+  id: string;
+  term: string;
+  question: string;
+  why_suggested: string;
+  category: string;
+  inject_keyword: string;
+  inject_clause: string;
+}
+
+export interface LiveTranscriptEvent {
+  text: string;
+}
+
+export interface StoryboardShot {
+  timestamp: string;
+  visual_action: string;
+  camera_transition: string;
+}
+
+export interface VideoBrief {
+  dimension: string;
+  visual_style: string;
+  color_palette: string;
+  lighting_mood: string;
+  what_happens: string;
+  camera_motion: string;
+  aspect_ratio: string;
+  duration: string;
+  fps_pacing: string;
+  audio_direction: string;
+  has_storyboard: boolean;
+  auto_generate_storyboard: boolean;
+  storyboard_shots: StoryboardShot[];
+}
+
+export interface SynthesizeRequest {
+  transcript: string;
+  complexity_override: number | null;
+  target_mode: TargetMode | string;
+  engine_profile_id: string | null;
+  enable_web_research: boolean;
+  selected_skill_ids: string[];
+  auto_select_skills: boolean;
+  extra_keywords: string[];
+  excluded_keywords: string[];
+  refinement_instruction: string | null;
+  previous_prompt: string | null;
+  video_brief?: VideoBrief | null;
+}
+
+export interface PromptBlock {
+  id: string;
+  index: string;
+  title: string;
+  content: string;
+  enabled: boolean;
+}
+
+export interface SpeechRepairItem {
+  original: string;
+  repaired: string;
+  kind: string;
+  reason: string;
+}
+
+export interface SpeechRepairResult {
+  raw_text: string;
+  repaired_text: string;
+  repairs: SpeechRepairItem[];
+}
+
+export interface VoiceCommandResult {
+  cleaned_text: string;
+  actions: string[];
+  excluded_keywords: string[];
+  complexity_override: number | null;
+  accepted_terms: string[];
+}
+
+export interface PrecisionSpan {
+  start: number;
+  end: number;
+  text: string;
+  kind: "weak" | "technical" | "symbol" | string;
+  definition: string;
+  alternatives: string[];
+}
+
+export interface PrecisionReport {
+  specificity_score: number;
+  slop_count: number;
+  verifiable: boolean;
+  spans: PrecisionSpan[];
+}
+
+export interface ShorthandEntry {
+  id: string;
+  trigger: string;
+  expansion: string;
+  domain: string;
+}
+
+export interface StudioRecipe {
+  id: string;
+  name: string;
+  engine_profile_id: string | null;
+  complexity_override: number | null;
+  target_mode: TargetMode | string;
+  skill_ids: string[];
+  auto_select_skills: boolean;
+  enable_web_research: boolean;
+  is_builtin: boolean;
+}
+
+export interface HardwareAccelStatus {
+  gpu_name: string | null;
+  cuda_compiled: boolean;
+  faster_whisper_available: boolean;
+  active_backend: string;
+}
+
+export interface TermMemory {
+  term: string;
+  domain: string;
+  accepted: number;
+  dismissed: number;
+  positive_outcomes: number;
+  copies: number;
+}
+
+export interface LearnedPhrasePair {
+  pattern_type:
+    | "speech_repair"
+    | "wording_upgrade"
+    | "precision_pick"
+    | "shorthand"
+    | "technique"
+    | string;
+  trigger: string;
+  replacement: string;
+  domain: string;
+  uses: number;
+  source: "local" | "hub" | string;
+}
+
+export interface SkillMemory {
+  skill_id: string;
+  uses: number;
+  positive: number;
+  negative: number;
+}
+
+export interface MemoryStore {
+  total_forges: number;
+  total_positive_feedback: number;
+  total_copies: number;
+  last_synced_at: string | null;
+  term_weights: TermMemory[];
+  phrase_pairs: LearnedPhrasePair[];
+  skill_scores: SkillMemory[];
+  domain_counts: Record<string, number>;
+}
+
+export interface HubPrompt {
+  id: string;
+  title: string;
+  domain: string;
+  sub_domain: string;
+  complexity: number;
+  target_mode: string;
+  master_prompt: string;
+  tags: string[];
+  techniques: string[];
+  skills_used: string[];
+  specificity_score: number;
+  upvotes: number;
+  copies: number;
+  author_handle: string;
+  created_at: string;
+}
+
+export interface HubPublishRequest {
+  title: string;
+  domain: string;
+  sub_domain: string;
+  complexity: number;
+  target_mode: string;
+  master_prompt: string;
+  tags: string[];
+  techniques: string[];
+  skills_used: string[];
+  specificity_score: number;
+  author_handle?: string | null;
+}
+
+export interface HubStatus {
+  configured: boolean;
+  reachable: boolean;
+  prompt_count: number;
+  learning_count: number;
+  message: string;
+}
+
+export interface HubSyncSummary {
+  pulled_learnings: number;
+  pushed_learnings: number;
+  total_local_rules: number;
+  synced_at: string;
+}
+
+export interface HudHandoffEvent {
+  transcript: string;
+  result: SynthesizeResult | null;
+}
+
+export interface SynthesizeResult {
+  id: string;
+  created_at: string;
+  raw_transcript: string;
+  cleaned_transcript: string;
+  intent: IntentAnalysis;
+  research: ResearchBrief | null;
+  matched_skills: string[];
+  engine_keywords_used: string[];
+  injected_keywords: string[];
+  wording_upgrades: WordingUpgrade[];
+  dictionary_matches: DictionaryMatch[];
+  master_prompt: string;
+  poteto_wrapped_prompt: string;
+  upgrade_summary: string[];
+  blocks?: PromptBlock[];
+  speech_repairs?: SpeechRepairItem[];
+}
+
+export interface PipelineProgress {
+  stage: string;
+  label: string;
+  detail: string;
+  percent: number;
+}
+
+export interface AudioLevelEvent {
+  level: number;
+  elapsed_secs: number;
+}
+
+export interface TranscriptionOutput {
+  transcript: string;
+  raw_transcript?: string;
+  duration_secs: number;
+  repairs?: SpeechRepairItem[];
+  voice_commands?: VoiceCommandResult;
+}
+
+export interface WhisperModelStatus {
+  model: string;
+  downloaded: boolean;
+  size_mb: number;
+  model_dir: string;
+}
+
+export interface WhisperDownloadProgress {
+  model: string;
+  file: string;
+  downloaded_bytes: number;
+  total_bytes: number;
+  percent: number;
+}

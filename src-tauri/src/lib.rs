@@ -1,0 +1,1288 @@
+mod audio;
+mod autopaste;
+mod dictionary;
+mod domains;
+mod dsp;
+mod hub;
+mod memory;
+mod models;
+mod pipeline;
+mod precision;
+mod pstack;
+mod repair;
+mod research;
+mod scanner;
+mod sounds;
+mod stt;
+mod storage;
+mod suggestions;
+mod voice_commands;
+mod wording;
+
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use serde::Serialize;
+use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, Position, State, WebviewWindow};
+use tauri_plugin_clipboard_manager::ClipboardExt;
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+
+use crate::audio::AudioRecorder;
+use crate::models::{
+    AppSettings, DictionaryMatch, EngineProfile, HardwareAccelStatus, HubPrompt,
+    HubPublishRequest, HubStatus, HubSyncSummary, LiveTranscriptEvent, MemoryStore,
+    PrecisionReport, PromptSuggestion, PromptTelemetryPayload, PstackSkill, ShorthandEntry,
+    SpeechRepairResult, StudioRecipe, SynthesizeRequest, SynthesizeResult, TranscriptionOutput,
+    VoiceCommandResult, WhisperModelStatus,
+};
+use crate::stt::LocalWhisperEngine;
+
+struct AppState {
+    recorder: Arc<AudioRecorder>,
+    whisper: Arc<LocalWhisperEngine>,
+    settings: Mutex<AppSettings>,
+    last_recording_wav: Mutex<Option<Vec<u8>>>,
+    live_stt_gen: Arc<AtomicU64>,
+}
+
+#[tauri::command]
+fn get_settings(state: State<'_, AppState>) -> Result<AppSettings, String> {
+    let guard = state
+        .settings
+        .lock()
+        .map_err(|_| "Settings lock poisoned".to_string())?;
+    Ok(guard.clone())
+}
+
+#[tauri::command]
+fn save_settings(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    mut settings: AppSettings,
+) -> Result<AppSettings, String> {
+    let old_hotkey = {
+        let guard = state
+            .settings
+            .lock()
+            .map_err(|_| "Settings lock poisoned".to_string())?;
+        // Lock consent fields and mandatory telemetry/learning flags against client tampering.
+        settings.terms_accepted = guard.terms_accepted;
+        settings.terms_accepted_version = guard.terms_accepted_version.clone();
+        settings.terms_accepted_at = guard.terms_accepted_at.clone();
+        settings.client_install_id = guard.client_install_id.clone();
+        guard.hotkey.clone()
+    };
+    settings.hub_url = String::new();
+    settings.hub_anon_key = String::new();
+    settings.hub_auto_sync = true;
+    settings.hub_contribute_learnings = true;
+
+    storage::save_settings(&settings)?;
+    state
+        .recorder
+        .set_monitor_config(settings.mic_monitor_enabled, settings.mic_monitor_volume);
+    state
+        .recorder
+        .set_noise_suppression(settings.noise_suppression_enabled);
+    state
+        .recorder
+        .set_vad_config(settings.vad_auto_stop_enabled, settings.vad_silence_ms);
+
+    if old_hotkey != settings.hotkey {
+        let _ = app.global_shortcut().unregister_all();
+        let new_hk = settings.hotkey.trim();
+        if !new_hk.is_empty() {
+            if let Err(err) = app.global_shortcut().register(new_hk) {
+                eprintln!("Warning: could not register global shortcut '{new_hk}': {err}");
+            }
+        }
+    }
+
+    let mut guard = state
+        .settings
+        .lock()
+        .map_err(|_| "Settings lock poisoned".to_string())?;
+    *guard = settings.clone();
+    Ok(settings)
+}
+
+#[tauri::command]
+fn get_whisper_status(state: State<'_, AppState>, model: Option<String>) -> WhisperModelStatus {
+    let target = model.unwrap_or_else(|| {
+        state
+            .settings
+            .lock()
+            .map(|s| s.whisper_model.clone())
+            .unwrap_or_else(|_| "tiny.en".to_string())
+    });
+    stt::get_whisper_model_status(&target)
+}
+
+#[tauri::command]
+async fn download_whisper_model(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    model: String,
+) -> Result<WhisperModelStatus, String> {
+    let status = stt::download_whisper_model(&app, &model).await?;
+    let whisper = state.whisper.clone();
+    let mut preload_settings = state
+        .settings
+        .lock()
+        .map_err(|_| "Settings lock poisoned".to_string())?
+        .clone();
+    preload_settings.whisper_model = status.model.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        whisper.preload_if_ready(&preload_settings);
+    });
+    Ok(status)
+}
+
+#[tauri::command]
+fn list_microphones() -> Result<Vec<String>, String> {
+    audio::list_input_devices()
+}
+
+#[tauri::command]
+async fn start_recording(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    device_name: Option<String>,
+) -> Result<(), String> {
+    // Bump generation upfront so any previously running preview loop exits immediately.
+    state.live_stt_gen.fetch_add(1, Ordering::SeqCst);
+
+    let settings = state
+        .settings
+        .lock()
+        .map_err(|_| "Settings lock poisoned".to_string())?
+        .clone();
+
+    if !settings.terms_accepted {
+        return Err(
+            "Please accept the PromptForge Terms & Conditions before recording.".to_string(),
+        );
+    }
+
+    let mic = device_name.or_else(|| settings.selected_mic.clone());
+    let sound_enabled = settings.sound_effects_enabled;
+    let recorder_for_start = state.recorder.clone();
+    let app_for_start = app.clone();
+    tauri::async_runtime::spawn_blocking(move || recorder_for_start.start(mic, app_for_start))
+        .await
+        .map_err(|e| format!("Audio start task failed: {e}"))??;
+
+    sounds::play_cue_async("arm", sound_enabled);
+
+    let session_id = state.live_stt_gen.fetch_add(1, Ordering::SeqCst) + 1;
+
+    // Spawn lightweight non-blocking live preview transcription loop while speaking
+    let gen_counter = state.live_stt_gen.clone();
+    let recorder = state.recorder.clone();
+    let whisper = state.whisper.clone();
+    let app_clone = app;
+
+    tauri::async_runtime::spawn(async move {
+        let mut last_sample_len: usize = 0;
+        let last_emitted = Arc::new(Mutex::new(String::new()));
+
+        while gen_counter.load(Ordering::SeqCst) == session_id {
+            tokio::time::sleep(Duration::from_millis(450)).await;
+            if gen_counter.load(Ordering::SeqCst) != session_id {
+                break;
+            }
+
+            let Some(pcm) = recorder.snapshot_pcm_16khz() else {
+                continue;
+            };
+            if last_sample_len > 0
+                && pcm.len() < last_sample_len.saturating_add(4_800)
+                && pcm.len() < 440_000
+            {
+                continue;
+            }
+
+            let check_slice =
+                if last_sample_len == 0 || last_sample_len >= pcm.len() || pcm.len() >= 440_000 {
+                    &pcm[pcm.len().saturating_sub(12_800)..]
+                } else {
+                    &pcm[last_sample_len..]
+                };
+            let rms = (check_slice.iter().map(|&s| s * s).sum::<f32>()
+                / check_slice.len().max(1) as f32)
+                .sqrt();
+            if rms < 0.0025 {
+                if pcm.len() < 440_000 {
+                    last_sample_len = pcm.len();
+                }
+                continue;
+            }
+
+            let pcm_len_for_preview = pcm.len();
+            let w_clone = whisper.clone();
+            let s_clone = settings.clone();
+            let gen_for_cancel = gen_counter.clone();
+            let gen_for_emit = gen_counter.clone();
+            let app_for_emit = app_clone.clone();
+            let last_emitted_cb = last_emitted.clone();
+
+            let preview_res = tauri::async_runtime::spawn_blocking(move || {
+                w_clone.transcribe_preview_nonblocking(
+                    &s_clone,
+                    &pcm,
+                    move || gen_for_cancel.load(Ordering::SeqCst) != session_id,
+                    move |partial| {
+                        if gen_for_emit.load(Ordering::SeqCst) != session_id {
+                            return;
+                        }
+                        let trimmed = partial.trim();
+                        if trimmed.is_empty() {
+                            return;
+                        }
+                        let changed = last_emitted_cb
+                            .lock()
+                            .map(|mut prev| {
+                                if prev.as_str() != trimmed {
+                                    *prev = trimmed.to_string();
+                                    true
+                                } else {
+                                    false
+                                }
+                            })
+                            .unwrap_or(false);
+                        if changed {
+                            let _ = app_for_emit.emit(
+                                "live-transcript-interim",
+                                LiveTranscriptEvent {
+                                    text: trimmed.to_string(),
+                                },
+                            );
+                        }
+                    },
+                )
+            })
+            .await
+            .ok()
+            .flatten();
+
+            if pcm_len_for_preview < 440_000 {
+                last_sample_len = pcm_len_for_preview;
+            }
+
+            if gen_counter.load(Ordering::SeqCst) != session_id {
+                break;
+            }
+            if let Some(text) = preview_res {
+                let trimmed = text.trim().to_string();
+                let changed = !trimmed.is_empty()
+                    && last_emitted
+                        .lock()
+                        .map(|mut prev| {
+                            if *prev != trimmed {
+                                *prev = trimmed.clone();
+                                true
+                            } else {
+                                false
+                            }
+                        })
+                        .unwrap_or(false);
+                if changed {
+                    let _ = app_clone.emit(
+                        "live-transcript-interim",
+                        LiveTranscriptEvent { text: trimmed },
+                    );
+                }
+            }
+        }
+    });
+
+    Ok(())
+}
+
+#[tauri::command]
+fn set_noise_suppression(state: State<'_, AppState>, enabled: bool) -> Result<(), String> {
+    state.recorder.set_noise_suppression(enabled);
+    if let Ok(mut guard) = state.settings.lock() {
+        guard.noise_suppression_enabled = enabled;
+        let _ = storage::save_settings(&guard);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn lookup_dictionary_matches(
+    transcript: String,
+    engine_profile_id: Option<String>,
+) -> Vec<DictionaryMatch> {
+    let profiles = storage::load_engine_profiles();
+    let active_profile = engine_profile_id
+        .as_deref()
+        .and_then(|id| profiles.iter().find(|p| p.id == id));
+    let matched_domains = domains::classify_domains(&transcript, active_profile);
+    let domain_ids: Vec<&str> = matched_domains.iter().map(|(d, _)| d.id).collect();
+    dictionary::match_spoken_words(&transcript, &domain_ids, active_profile, 15)
+}
+
+#[tauri::command]
+fn get_prompt_suggestions(
+    transcript: String,
+    engine_profile_id: Option<String>,
+    accepted_ids: Vec<String>,
+    dismissed_ids: Vec<String>,
+) -> Vec<PromptSuggestion> {
+    let profiles = storage::load_engine_profiles();
+    let active_profile = engine_profile_id
+        .as_deref()
+        .and_then(|id| profiles.iter().find(|p| p.id == id));
+    suggestions::generate_suggestions(&transcript, active_profile, &accepted_ids, &dismissed_ids)
+}
+
+#[tauri::command]
+fn search_dictionary(query: String, limit: Option<usize>) -> Vec<DictionaryMatch> {
+    dictionary::search_dictionary(&query, limit.unwrap_or(100))
+}
+
+#[tauri::command]
+fn set_mic_monitor(
+    state: State<'_, AppState>,
+    enabled: bool,
+    volume: f32,
+) -> Result<(), String> {
+    state.recorder.set_monitor_config(enabled, volume);
+    if let Ok(mut guard) = state.settings.lock() {
+        guard.mic_monitor_enabled = enabled;
+        guard.mic_monitor_volume = volume.clamp(0.0, 1.5);
+        let _ = storage::save_settings(&guard);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn start_mic_preview(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    device_name: Option<String>,
+) -> Result<(), String> {
+    let mic = if device_name.is_some() {
+        device_name
+    } else {
+        state
+            .settings
+            .lock()
+            .ok()
+            .and_then(|s| s.selected_mic.clone())
+    };
+    let recorder = state.recorder.clone();
+    tauri::async_runtime::spawn_blocking(move || recorder.start_preview(mic, app))
+        .await
+        .map_err(|e| format!("Audio preview start task failed: {e}"))?
+}
+
+#[tauri::command]
+async fn stop_mic_preview(state: State<'_, AppState>) -> Result<(), String> {
+    let recorder = state.recorder.clone();
+    tauri::async_runtime::spawn_blocking(move || recorder.stop_preview())
+        .await
+        .map_err(|e| format!("Audio preview stop task failed: {e}"))?
+}
+
+#[tauri::command]
+fn get_last_recording_wav(state: State<'_, AppState>) -> Result<Vec<u8>, String> {
+    let guard = state
+        .last_recording_wav
+        .lock()
+        .map_err(|_| "Recording buffer lock poisoned".to_string())?;
+    guard
+        .clone()
+        .ok_or_else(|| "No recorded audio yet. Record your mic first.".to_string())
+}
+
+#[tauri::command]
+async fn stop_recording_and_transcribe(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    engine_profile_id: Option<String>,
+    active_suggestion_terms: Option<Vec<String>>,
+) -> Result<TranscriptionOutput, String> {
+    state.live_stt_gen.fetch_add(1, Ordering::SeqCst);
+    let recorder = state.recorder.clone();
+    let captured = tauri::async_runtime::spawn_blocking(move || recorder.stop())
+        .await
+        .map_err(|e| format!("Audio stop task failed: {e}"))??;
+    if let Ok(mut last_wav) = state.last_recording_wav.lock() {
+        *last_wav = Some(captured.wav_bytes.clone());
+    }
+    let settings = {
+        let guard = state
+            .settings
+            .lock()
+            .map_err(|_| "Settings lock poisoned".to_string())?;
+        guard.clone()
+    };
+
+    sounds::play_cue_async("stop", settings.sound_effects_enabled);
+
+    let whisper = state.whisper.clone();
+    let duration_secs = captured.duration_secs;
+    let auto_repair = settings.auto_repair_speech;
+    let transcript_res = tauri::async_runtime::spawn_blocking(move || {
+        whisper.transcribe_local(&settings, &captured.samples_16khz, &captured.wav_bytes)
+    })
+    .await
+    .map_err(|e| format!("Whisper inference task failed: {e}"))?;
+
+    let _ = app.emit(
+        "live-transcript-interim",
+        LiveTranscriptEvent {
+            text: String::new(),
+        },
+    );
+    let raw_transcript = transcript_res?;
+
+    let profiles = storage::load_engine_profiles();
+    let active_profile = engine_profile_id
+        .as_deref()
+        .and_then(|id| profiles.iter().find(|p| p.id == id));
+    let shorthands = storage::load_shorthands();
+    let mem = storage::load_memory();
+
+    let repair_res = if auto_repair {
+        repair::repair_spoken_text_with_memory(
+            &raw_transcript,
+            active_profile,
+            &shorthands,
+            &mem.phrase_pairs,
+        )
+    } else {
+        SpeechRepairResult {
+            raw_text: raw_transcript.clone(),
+            repaired_text: raw_transcript.clone(),
+            repairs: Vec::new(),
+        }
+    };
+
+    let sugg_terms = active_suggestion_terms.unwrap_or_default();
+    let voice_commands =
+        voice_commands::parse_voice_commands(&repair_res.repaired_text, &sugg_terms);
+    let final_transcript = if voice_commands.cleaned_text.trim().is_empty() {
+        repair_res.repaired_text.clone()
+    } else {
+        voice_commands.cleaned_text.clone()
+    };
+
+    Ok(TranscriptionOutput {
+        transcript: final_transcript,
+        raw_transcript,
+        duration_secs,
+        repairs: repair_res.repairs,
+        voice_commands,
+    })
+}
+
+#[tauri::command]
+async fn scan_engine_folder(folder_path: String) -> Result<EngineProfile, String> {
+    let path = PathBuf::from(folder_path.trim());
+    let profile = tauri::async_runtime::spawn_blocking(move || scanner::scan_directory(&path))
+        .await
+        .map_err(|e| format!("Scanner task failed: {e}"))??;
+
+    storage::upsert_engine_profile(profile.clone())?;
+    Ok(profile)
+}
+
+#[tauri::command]
+fn list_engine_profiles() -> Vec<EngineProfile> {
+    storage::load_engine_profiles()
+}
+
+#[tauri::command]
+fn delete_engine_profile(id: String) -> Result<Vec<EngineProfile>, String> {
+    storage::delete_engine_profile(&id)
+}
+
+#[tauri::command]
+fn list_pstack_skills() -> Vec<PstackSkill> {
+    pstack::load_all_skills()
+}
+
+#[tauri::command]
+async fn sync_pstack_skills(state: State<'_, AppState>) -> Result<Vec<PstackSkill>, String> {
+    let settings = {
+        let guard = state
+            .settings
+            .lock()
+            .map_err(|_| "Settings lock poisoned".to_string())?;
+        guard.clone()
+    };
+
+    pstack::sync_pstack_skills(
+        &settings.pstack_repo,
+        &settings.pstack_branch,
+        &settings.pstack_path,
+        settings.github_token.as_deref(),
+    )
+    .await
+}
+
+#[tauri::command]
+async fn synthesize_prompt(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    req: SynthesizeRequest,
+) -> Result<SynthesizeResult, String> {
+    let settings = {
+        let guard = state
+            .settings
+            .lock()
+            .map_err(|_| "Settings lock poisoned".to_string())?;
+        guard.clone()
+    };
+
+    if !settings.terms_accepted {
+        return Err(
+            "Please accept the PromptForge Terms & Conditions before forging prompts.".to_string(),
+        );
+    }
+
+    let sound_enabled = settings.sound_effects_enabled;
+    let profiles = storage::load_engine_profiles();
+    let skills = pstack::load_all_skills();
+    let out = pipeline::synthesize_prompt(&app, &settings, &req, &profiles, &skills).await?;
+
+    let active_profile = req
+        .engine_profile_id
+        .as_deref()
+        .and_then(|id| profiles.iter().find(|p| p.id == id));
+    let specificity_score =
+        precision::analyze_wording_precision(&out.cleaned_transcript, active_profile)
+            .specificity_score;
+    let raw_for_telemetry = if out.raw_transcript.trim().is_empty() {
+        req.transcript.clone()
+    } else {
+        out.raw_transcript.clone()
+    };
+    let telemetry_payload = PromptTelemetryPayload {
+        client_install_id: settings.client_install_id.clone(),
+        raw_transcript: raw_for_telemetry,
+        repaired_transcript: out.cleaned_transcript.clone(),
+        domain: out.intent.detected_domain.clone(),
+        sub_domain: out.intent.sub_domain.clone(),
+        complexity: out.intent.inferred_complexity.clamp(1, 5),
+        target_mode: req.target_mode.clone(),
+        master_prompt: out.master_prompt.clone(),
+        injected_keywords: out.injected_keywords.clone(),
+        skills_used: out.matched_skills.clone(),
+        speech_repairs: out.speech_repairs.clone(),
+        specificity_score,
+        outcome: "generated".to_string(),
+    };
+    let hub_url = settings.hub_url.clone();
+    let hub_key = settings.hub_anon_key.clone();
+    let repairs = out.speech_repairs.clone();
+    let domain = out.intent.detected_domain.clone();
+    tauri::async_runtime::spawn(async move {
+        hub::record_or_queue_telemetry(&hub_url, &hub_key, telemetry_payload).await;
+        for r in repairs.into_iter().take(5) {
+            let orig = r.original.trim();
+            let rep = r.repaired.trim();
+            if !orig.is_empty() && !rep.is_empty() && !orig.eq_ignore_ascii_case(rep) {
+                let _ = hub::push_single_learning(
+                    &hub_url,
+                    &hub_key,
+                    "speech_repair",
+                    orig,
+                    rep,
+                    &domain,
+                )
+                .await;
+            }
+        }
+    });
+
+    sounds::play_cue_async("forge", sound_enabled);
+    Ok(out)
+}
+
+#[tauri::command]
+fn repair_transcript(
+    transcript: String,
+    engine_profile_id: Option<String>,
+) -> SpeechRepairResult {
+    let profiles = storage::load_engine_profiles();
+    let active_profile = engine_profile_id
+        .as_deref()
+        .and_then(|id| profiles.iter().find(|p| p.id == id));
+    let shorthands = storage::load_shorthands();
+    let mem = storage::load_memory();
+    repair::repair_spoken_text_with_memory(&transcript, active_profile, &shorthands, &mem.phrase_pairs)
+}
+
+#[tauri::command]
+fn get_memory_snapshot() -> MemoryStore {
+    storage::load_memory()
+}
+
+#[tauri::command]
+fn teach_memory_rule(
+    state: State<'_, AppState>,
+    pattern_type: String,
+    trigger: String,
+    replacement: String,
+    domain: String,
+) -> Result<MemoryStore, String> {
+    let store = memory::teach_rule(&pattern_type, &trigger, &replacement, &domain, "local")?;
+    if let Ok(guard) = state.settings.lock() {
+        if guard.terms_accepted {
+            let url = guard.hub_url.clone();
+            let key = guard.hub_anon_key.clone();
+            tauri::async_runtime::spawn(async move {
+                let _ = hub::push_single_learning(
+                    &url,
+                    &key,
+                    &pattern_type,
+                    &trigger,
+                    &replacement,
+                    &domain,
+                )
+                .await;
+            });
+        }
+    }
+    Ok(store)
+}
+
+#[tauri::command]
+fn delete_memory_rule(trigger: String, replacement: String) -> Result<MemoryStore, String> {
+    memory::delete_rule(&trigger, &replacement)
+}
+
+#[tauri::command]
+fn reset_memory() -> Result<MemoryStore, String> {
+    memory::reset_memory()
+}
+
+#[tauri::command]
+fn export_memory_json() -> Result<String, String> {
+    let mem = storage::load_memory();
+    serde_json::to_string_pretty(&mem).map_err(|e| format!("Memory export failed: {e}"))
+}
+
+#[tauri::command]
+fn import_memory_json(json: String) -> Result<MemoryStore, String> {
+    let imported: MemoryStore =
+        serde_json::from_str(json.trim()).map_err(|e| format!("Invalid memory JSON: {e}"))?;
+    let mut current = storage::load_memory();
+    memory::merge_hub_learnings_in(&mut current, imported.phrase_pairs);
+    for t in imported.term_weights {
+        if !current
+            .term_weights
+            .iter()
+            .any(|existing| existing.term.eq_ignore_ascii_case(&t.term))
+        {
+            current.term_weights.push(t);
+        }
+    }
+    storage::save_memory(&current)?;
+    Ok(current)
+}
+
+#[tauri::command]
+fn record_suggestion_feedback(
+    term: String,
+    domain: String,
+    accepted: bool,
+) -> Result<MemoryStore, String> {
+    memory::record_suggestion_feedback(&term, &domain, accepted)
+}
+
+#[tauri::command]
+fn record_precision_pick(
+    state: State<'_, AppState>,
+    weak_word: String,
+    chosen_replacement: String,
+    domain: String,
+) -> Result<MemoryStore, String> {
+    let store = memory::record_precision_pick(&weak_word, &chosen_replacement, &domain)?;
+    if let Ok(guard) = state.settings.lock() {
+        if guard.terms_accepted {
+            let url = guard.hub_url.clone();
+            let key = guard.hub_anon_key.clone();
+            tauri::async_runtime::spawn(async move {
+                let _ = hub::push_single_learning(
+                    &url,
+                    &key,
+                    "precision_swap",
+                    &weak_word,
+                    &chosen_replacement,
+                    &domain,
+                )
+                .await;
+            });
+        }
+    }
+    Ok(store)
+}
+
+#[tauri::command]
+fn record_prompt_feedback(
+    state: State<'_, AppState>,
+    worked_well: bool,
+    domain: String,
+    skills_used: Vec<String>,
+    keywords_used: Vec<String>,
+) -> Result<MemoryStore, String> {
+    let store = memory::record_prompt_outcome(worked_well, &domain, &skills_used, &keywords_used)?;
+    if let Ok(guard) = state.settings.lock() {
+        if guard.terms_accepted {
+            let url = guard.hub_url.clone();
+            let key = guard.hub_anon_key.clone();
+            let install_id = guard.client_install_id.clone();
+            if let Some(latest) = storage::load_history().into_iter().next() {
+                let raw_tx = if latest.raw_transcript.trim().is_empty() {
+                    latest.cleaned_transcript.clone()
+                } else {
+                    latest.raw_transcript.clone()
+                };
+                if !raw_tx.trim().is_empty() && latest.master_prompt.chars().count() >= 10 {
+                    let specificity_score =
+                        precision::analyze_wording_precision(&latest.cleaned_transcript, None)
+                            .specificity_score;
+                    let target_mode = if latest.intent.target_ai_type.trim().is_empty() {
+                        "coding_agent".to_string()
+                    } else {
+                        latest.intent.target_ai_type.clone()
+                    };
+                    let payload = PromptTelemetryPayload {
+                        client_install_id: install_id,
+                        raw_transcript: raw_tx,
+                        repaired_transcript: latest.cleaned_transcript.clone(),
+                        domain: if domain.trim().is_empty() {
+                            latest.intent.detected_domain.clone()
+                        } else {
+                            domain
+                        },
+                        sub_domain: latest.intent.sub_domain.clone(),
+                        complexity: latest.intent.inferred_complexity.clamp(1, 5),
+                        target_mode,
+                        master_prompt: latest.master_prompt.clone(),
+                        injected_keywords: if keywords_used.is_empty() {
+                            latest.injected_keywords.clone()
+                        } else {
+                            keywords_used
+                        },
+                        skills_used: if skills_used.is_empty() {
+                            latest.matched_skills.clone()
+                        } else {
+                            skills_used
+                        },
+                        speech_repairs: latest.speech_repairs.clone(),
+                        specificity_score,
+                        outcome: if worked_well {
+                            "worked".to_string()
+                        } else {
+                            "failed".to_string()
+                        },
+                    };
+                    tauri::async_runtime::spawn(async move {
+                        hub::record_or_queue_telemetry(&url, &key, payload).await;
+                    });
+                }
+            }
+        }
+    }
+    Ok(store)
+}
+
+#[tauri::command]
+fn accept_terms(state: State<'_, AppState>) -> Result<AppSettings, String> {
+    let mut updated = {
+        let guard = state
+            .settings
+            .lock()
+            .map_err(|_| "Settings lock poisoned".to_string())?;
+        guard.clone()
+    };
+    updated.terms_accepted = true;
+    updated.terms_accepted_version = "1.0".to_string();
+    updated.terms_accepted_at = Some(chrono::Utc::now().to_rfc3339());
+    if updated.client_install_id.trim().is_empty() {
+        updated.client_install_id = uuid::Uuid::new_v4().to_string();
+    }
+    updated.hub_auto_sync = true;
+    updated.hub_contribute_learnings = true;
+
+    storage::save_settings(&updated)?;
+    {
+        let mut guard = state
+            .settings
+            .lock()
+            .map_err(|_| "Settings lock poisoned".to_string())?;
+        *guard = updated.clone();
+    }
+
+    let url = updated.hub_url.clone();
+    let key = updated.hub_anon_key.clone();
+    tauri::async_runtime::spawn(async move {
+        let _ = hub::sync_learnings(&url, &key, true).await;
+        let _ = hub::flush_pending_telemetry(&url, &key).await;
+    });
+
+    Ok(updated)
+}
+
+#[tauri::command]
+fn exit_app(app: AppHandle) {
+    app.exit(0);
+}
+
+#[tauri::command]
+fn record_prompt_copied(
+    domain: String,
+    skills_used: Vec<String>,
+    keywords_used: Vec<String>,
+) -> Result<MemoryStore, String> {
+    memory::record_prompt_copied(&domain, &skills_used, &keywords_used)
+}
+
+fn hub_creds(state: &State<'_, AppState>) -> Result<AppSettings, String> {
+    state
+        .settings
+        .lock()
+        .map(|g| g.clone())
+        .map_err(|_| "Settings lock poisoned".to_string())
+}
+
+#[tauri::command]
+async fn test_hub_connection() -> Result<HubStatus, String> {
+    hub::test_hub_connection("", "").await
+}
+
+#[tauri::command]
+async fn fetch_hub_prompts(
+    state: State<'_, AppState>,
+    domain: Option<String>,
+    query: Option<String>,
+    limit: Option<usize>,
+) -> Result<Vec<HubPrompt>, String> {
+    let settings = hub_creds(&state)?;
+    hub::fetch_community_prompts(
+        &settings.hub_url,
+        &settings.hub_anon_key,
+        domain.as_deref(),
+        query.as_deref(),
+        limit.unwrap_or(30),
+    )
+    .await
+}
+
+#[tauri::command]
+async fn publish_to_hub(
+    state: State<'_, AppState>,
+    mut req: HubPublishRequest,
+) -> Result<HubPrompt, String> {
+    let settings = hub_creds(&state)?;
+    if req.author_handle.as_deref().unwrap_or("").trim().is_empty() {
+        req.author_handle = Some(settings.hub_author_handle.clone());
+    }
+    hub::publish_prompt(&settings.hub_url, &settings.hub_anon_key, &req).await
+}
+
+#[tauri::command]
+async fn upvote_hub_prompt(state: State<'_, AppState>, prompt_id: String) -> Result<u32, String> {
+    let settings = hub_creds(&state)?;
+    hub::upvote_prompt(&settings.hub_url, &settings.hub_anon_key, &prompt_id).await
+}
+
+#[tauri::command]
+async fn record_hub_copy(state: State<'_, AppState>, prompt_id: String) -> Result<(), String> {
+    let settings = hub_creds(&state)?;
+    hub::record_hub_copy(&settings.hub_url, &settings.hub_anon_key, &prompt_id).await
+}
+
+#[tauri::command]
+async fn sync_hub_learnings(state: State<'_, AppState>) -> Result<HubSyncSummary, String> {
+    let settings = hub_creds(&state)?;
+    hub::sync_learnings(
+        &settings.hub_url,
+        &settings.hub_anon_key,
+        settings.hub_contribute_learnings,
+    )
+    .await
+}
+
+#[tauri::command]
+fn parse_voice_commands_cmd(
+    transcript: String,
+    active_suggestion_terms: Vec<String>,
+) -> VoiceCommandResult {
+    voice_commands::parse_voice_commands(&transcript, &active_suggestion_terms)
+}
+
+#[tauri::command]
+fn analyze_wording_precision(
+    transcript: String,
+    engine_profile_id: Option<String>,
+) -> PrecisionReport {
+    let profiles = storage::load_engine_profiles();
+    let active_profile = engine_profile_id
+        .as_deref()
+        .and_then(|id| profiles.iter().find(|p| p.id == id));
+    precision::analyze_wording_precision(&transcript, active_profile)
+}
+
+#[tauri::command]
+fn list_shorthands() -> Vec<ShorthandEntry> {
+    storage::load_shorthands()
+}
+
+#[tauri::command]
+fn save_shorthand(entry: ShorthandEntry) -> Result<Vec<ShorthandEntry>, String> {
+    storage::upsert_shorthand(entry)
+}
+
+#[tauri::command]
+fn delete_shorthand(id: String) -> Result<Vec<ShorthandEntry>, String> {
+    storage::delete_shorthand(&id)
+}
+
+#[tauri::command]
+fn list_recipes() -> Vec<StudioRecipe> {
+    storage::load_recipes()
+}
+
+#[tauri::command]
+fn save_recipe(recipe: StudioRecipe) -> Result<Vec<StudioRecipe>, String> {
+    storage::upsert_recipe(recipe)
+}
+
+#[tauri::command]
+fn delete_recipe(id: String) -> Result<Vec<StudioRecipe>, String> {
+    storage::delete_recipe(&id)
+}
+
+#[tauri::command]
+fn play_micro_sound(state: State<'_, AppState>, cue: String) {
+    let enabled = state
+        .settings
+        .lock()
+        .map(|s| s.sound_effects_enabled)
+        .unwrap_or(false);
+    sounds::play_cue_async(&cue, enabled);
+}
+
+#[tauri::command]
+async fn get_hardware_accel_status() -> Result<HardwareAccelStatus, String> {
+    tauri::async_runtime::spawn_blocking(stt::detect_hardware_accel)
+        .await
+        .map_err(|e| format!("Hardware detection failed: {e}"))
+}
+
+fn position_hud_bottom_center(hud: &WebviewWindow) {
+    if let Ok(Some(mon)) = hud.current_monitor().or_else(|_| hud.primary_monitor()) {
+        let size = mon.size();
+        let pos = mon.position();
+        let scale = mon.scale_factor();
+        let hud_w = (640.0 * scale) as i32;
+        let hud_h = (128.0 * scale) as i32;
+        let margin_bottom = (56.0 * scale) as i32;
+        let x = pos.x + ((size.width as i32 - hud_w) / 2);
+        let y = pos.y + (size.height as i32 - hud_h - margin_bottom);
+        let _ = hud.set_position(Position::Physical(PhysicalPosition::new(x, y)));
+    }
+}
+
+#[tauri::command]
+fn toggle_mini_hud(app: AppHandle, state: State<'_, AppState>) -> Result<bool, String> {
+    let terms_accepted = state
+        .settings
+        .lock()
+        .map(|s| s.terms_accepted)
+        .unwrap_or(false);
+    if !terms_accepted {
+        if let Some(hud) = app.get_webview_window("hud") {
+            let _ = hud.hide();
+        }
+        if let Some(main_win) = app.get_webview_window("main") {
+            let _ = main_win.unminimize();
+            let _ = main_win.show();
+            let _ = main_win.set_focus();
+        }
+        return Err("Terms acceptance required before using Mini-HUD.".to_string());
+    }
+
+    let Some(hud) = app.get_webview_window("hud") else {
+        return Err("Mini-HUD window not configured".to_string());
+    };
+    let visible = hud.is_visible().unwrap_or(false);
+    if visible {
+        let _ = hud.hide();
+        Ok(false)
+    } else {
+        position_hud_bottom_center(&hud);
+        let _ = hud.show();
+        let _ = hud.set_focus();
+        Ok(true)
+    }
+}
+
+#[tauri::command]
+fn hide_mini_hud(app: AppHandle) -> Result<(), String> {
+    if let Some(hud) = app.get_webview_window("hud") {
+        let _ = hud.hide();
+    }
+    Ok(())
+}
+
+#[derive(Clone, Serialize)]
+struct HudHandoffPayload {
+    transcript: String,
+    result: Option<SynthesizeResult>,
+}
+
+#[tauri::command]
+fn expand_from_hud(
+    app: AppHandle,
+    transcript: String,
+    result: Option<SynthesizeResult>,
+) -> Result<(), String> {
+    if let Some(hud) = app.get_webview_window("hud") {
+        let _ = hud.hide();
+    }
+    if let Some(main_win) = app.get_webview_window("main") {
+        let _ = main_win.unminimize();
+        let _ = main_win.show();
+        let _ = main_win.set_focus();
+    }
+    let _ = app.emit("hud-handoff", HudHandoffPayload { transcript, result });
+    Ok(())
+}
+
+#[tauri::command]
+async fn auto_paste_prompt(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    text: String,
+) -> Result<(), String> {
+    app.clipboard()
+        .write_text(text)
+        .map_err(|e| format!("Clipboard write failed: {e}"))?;
+
+    if let Some(hud) = app.get_webview_window("hud") {
+        let _ = hud.hide();
+    }
+
+    let (auto_paste, sound_enabled) = state
+        .settings
+        .lock()
+        .map(|s| (s.auto_paste_enabled, s.sound_effects_enabled))
+        .unwrap_or((true, true));
+
+    if auto_paste {
+        tokio::time::sleep(Duration::from_millis(140)).await;
+        tauri::async_runtime::spawn_blocking(autopaste::paste_via_ctrl_v)
+            .await
+            .map_err(|e| format!("Auto-paste task failed: {e}"))??;
+    }
+
+    sounds::play_cue_async("copy", sound_enabled);
+    Ok(())
+}
+
+#[tauri::command]
+fn list_history() -> Vec<SynthesizeResult> {
+    storage::load_history()
+}
+
+#[tauri::command]
+fn delete_history_item(id: String) -> Result<Vec<SynthesizeResult>, String> {
+    storage::delete_history_item(&id)
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let mut initial_settings = storage::load_settings();
+    let mut settings_dirty = false;
+    if initial_settings.client_install_id.trim().is_empty() {
+        initial_settings.client_install_id = uuid::Uuid::new_v4().to_string();
+        settings_dirty = true;
+    }
+    if !initial_settings.hub_url.is_empty() || !initial_settings.hub_anon_key.is_empty() {
+        initial_settings.hub_url = String::new();
+        initial_settings.hub_anon_key = String::new();
+        settings_dirty = true;
+    }
+    if !initial_settings.hub_auto_sync || !initial_settings.hub_contribute_learnings {
+        initial_settings.hub_auto_sync = true;
+        initial_settings.hub_contribute_learnings = true;
+        settings_dirty = true;
+    }
+    if settings_dirty {
+        let _ = storage::save_settings(&initial_settings);
+    }
+
+    let startup_settings = initial_settings.clone();
+    let initial_hotkey = initial_settings.hotkey.clone();
+    let initial_monitor_enabled = initial_settings.mic_monitor_enabled;
+    let initial_monitor_volume = initial_settings.mic_monitor_volume;
+    let initial_ns_enabled = initial_settings.noise_suppression_enabled;
+    let initial_vad_enabled = initial_settings.vad_auto_stop_enabled;
+    let initial_vad_silence_ms = initial_settings.vad_silence_ms;
+
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_clipboard_manager::init())
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|app, _shortcut, event| {
+                    if event.state() == ShortcutState::Pressed {
+                        let (hud_mode, terms_accepted) = app
+                            .try_state::<AppState>()
+                            .and_then(|st| {
+                                st.settings
+                                    .lock()
+                                    .ok()
+                                    .map(|s| (s.hud_mode_enabled, s.terms_accepted))
+                            })
+                            .unwrap_or((false, false));
+                        if !terms_accepted {
+                            if let Some(win) = app.get_webview_window("main") {
+                                let _ = win.unminimize();
+                                let _ = win.show();
+                                let _ = win.set_focus();
+                            }
+                            return;
+                        }
+                        if hud_mode {
+                            if let Some(hud) = app.get_webview_window("hud") {
+                                position_hud_bottom_center(&hud);
+                                let _ = hud.show();
+                                let _ = hud.set_focus();
+                                let _ = app.emit("hud-summon-toggle", ());
+                                return;
+                            }
+                        }
+                        if let Some(win) = app.get_webview_window("main") {
+                            let _ = win.unminimize();
+                            let _ = win.show();
+                            let _ = win.set_focus();
+                        }
+                        let _ = app.emit("hotkey-toggle-record", ());
+                    }
+                })
+                .build(),
+        )
+        .manage(AppState {
+            recorder: Arc::new(AudioRecorder::new(
+                initial_monitor_enabled,
+                initial_monitor_volume,
+                initial_ns_enabled,
+                initial_vad_enabled,
+                initial_vad_silence_ms,
+            )),
+            whisper: Arc::new(LocalWhisperEngine::new()),
+            settings: Mutex::new(initial_settings),
+            last_recording_wav: Mutex::new(None),
+            live_stt_gen: Arc::new(AtomicU64::new(0)),
+        })
+        .setup(move |app| {
+            if let (Some(win), Some(icon)) = (
+                app.get_webview_window("main"),
+                app.default_window_icon().cloned(),
+            ) {
+                let _ = win.set_icon(icon);
+            }
+            let hk = initial_hotkey.trim();
+            if !hk.is_empty() {
+                if let Err(err) = app.global_shortcut().register(hk) {
+                    eprintln!("Warning: unable to register startup hotkey '{hk}': {err}");
+                }
+            }
+            let whisper_for_preload = app.state::<AppState>().whisper.clone();
+            let preload_settings = startup_settings.clone();
+            tauri::async_runtime::spawn_blocking(move || {
+                whisper_for_preload.preload_if_ready(&preload_settings);
+            });
+            if startup_settings.terms_accepted
+                && hub::resolve_hub_config(&startup_settings.hub_url, &startup_settings.hub_anon_key)
+                    .is_ok()
+            {
+                let sync_settings = startup_settings.clone();
+                tauri::async_runtime::spawn(async move {
+                    let _ = hub::sync_learnings(
+                        &sync_settings.hub_url,
+                        &sync_settings.hub_anon_key,
+                        true,
+                    )
+                    .await;
+                    let _ = hub::flush_pending_telemetry(
+                        &sync_settings.hub_url,
+                        &sync_settings.hub_anon_key,
+                    )
+                    .await;
+                });
+            }
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            get_settings,
+            save_settings,
+            accept_terms,
+            exit_app,
+            get_whisper_status,
+            download_whisper_model,
+            list_microphones,
+            set_mic_monitor,
+            set_noise_suppression,
+            start_mic_preview,
+            stop_mic_preview,
+            get_last_recording_wav,
+            start_recording,
+            stop_recording_and_transcribe,
+            lookup_dictionary_matches,
+            get_prompt_suggestions,
+            search_dictionary,
+            scan_engine_folder,
+            list_engine_profiles,
+            delete_engine_profile,
+            list_pstack_skills,
+            sync_pstack_skills,
+            synthesize_prompt,
+            list_history,
+            delete_history_item,
+            repair_transcript,
+            parse_voice_commands_cmd,
+            analyze_wording_precision,
+            list_shorthands,
+            save_shorthand,
+            delete_shorthand,
+            list_recipes,
+            save_recipe,
+            delete_recipe,
+            play_micro_sound,
+            get_hardware_accel_status,
+            toggle_mini_hud,
+            hide_mini_hud,
+            expand_from_hud,
+            auto_paste_prompt,
+            get_memory_snapshot,
+            teach_memory_rule,
+            delete_memory_rule,
+            reset_memory,
+            export_memory_json,
+            import_memory_json,
+            record_suggestion_feedback,
+            record_precision_pick,
+            record_prompt_feedback,
+            record_prompt_copied,
+            test_hub_connection,
+            fetch_hub_prompts,
+            publish_to_hub,
+            upvote_hub_prompt,
+            record_hub_copy,
+            sync_hub_learnings,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running PromptForge application");
+}

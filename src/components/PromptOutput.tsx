@@ -1,0 +1,597 @@
+import React, { useEffect, useMemo, useState } from "react";
+import {
+  Check,
+  Copy,
+  ExternalLink,
+  Plus,
+  Send,
+  X,
+  ChevronDown,
+  ChevronUp,
+  ArrowRight,
+} from "lucide-react";
+
+import { api, copyToClipboard } from "../api";
+import type { PromptBlock, SynthesizeResult } from "../types";
+
+interface PromptOutputProps {
+  result: SynthesizeResult;
+  isSynthesizing: boolean;
+  extraKeywords: string[];
+  excludedKeywords: string[];
+  onAddExtraKeyword: (kw: string) => void;
+  onExcludeKeyword: (kw: string) => void;
+  onRestoreExcludedKeyword: (kw: string) => void;
+  onRefine: (instruction: string) => void;
+  onFeedback?: (worked: boolean) => void;
+  onPublishToHub?: () => Promise<void>;
+}
+
+type OutputTab = "master" | "poteto" | "xml" | "compact" | "gdd" | "upgrades";
+
+function buildSyntheticBlocks(result: SynthesizeResult): PromptBlock[] {
+  if (result.blocks && result.blocks.length > 0) {
+    return result.blocks;
+  }
+  return [
+    {
+      id: "full",
+      index: "01",
+      title: "SPEC",
+      content: result.master_prompt,
+      enabled: true,
+    },
+  ];
+}
+
+function formatXml(blocks: PromptBlock[], result: SynthesizeResult): string {
+  const inner = blocks
+    .map(
+      (b) =>
+        `  <section index="${b.index}" id="${b.id}" title="${b.title}">\n${b.content
+          .split("\n")
+          .map((line) => `    ${line}`)
+          .join("\n")}\n  </section>`
+    )
+    .join("\n");
+  return `<prompt_spec domain="${result.intent.detected_domain}" depth="${result.intent.inferred_complexity}/5">\n${inner}\n</prompt_spec>`;
+}
+
+function formatCompact(blocks: PromptBlock[]): string {
+  return blocks
+    .map((b) =>
+      b.content
+        .split("\n")
+        .map((l) => l.replace(/^#{1,4}\s+/, "").replace(/^[-*]\s+/, "").trim())
+        .filter(Boolean)
+        .join(" ")
+    )
+    .join(" — ")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+}
+
+function formatGddSpec(blocks: PromptBlock[], result: SynthesizeResult): string {
+  const header = [
+    `# TECHNICAL GDD & ARCHITECTURE SPECIFICATION`,
+    `Domain: ${result.intent.detected_domain} | Depth: ${result.intent.inferred_complexity}/5`,
+    result.engine_keywords_used.length > 0
+      ? `Engine Symbols: ${result.engine_keywords_used.slice(0, 8).join(", ")}`
+      : null,
+    `---`,
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+  const body = blocks
+    .map((b) => `### [${b.index}] ${b.title}\n${b.content}`)
+    .join("\n\n");
+  return `${header}\n\n${body}`;
+}
+
+export const PromptOutput: React.FC<PromptOutputProps> = ({
+  result,
+  isSynthesizing,
+  extraKeywords,
+  excludedKeywords,
+  onAddExtraKeyword,
+  onExcludeKeyword,
+  onRestoreExcludedKeyword,
+  onRefine,
+  onFeedback,
+  onPublishToHub,
+}) => {
+  const [activeTab, setActiveTab] = useState<OutputTab>("master");
+  const [copied, setCopied] = useState(false);
+  const [feedbackSent, setFeedbackSent] = useState<"good" | "bad" | null>(null);
+  const [publishing, setPublishing] = useState(false);
+  const [published, setPublished] = useState(false);
+  const [newKw, setNewKw] = useState("");
+  const [refineText, setRefineText] = useState("");
+  const [showResearch, setShowResearch] = useState(false);
+  const [disabledIds, setDisabledIds] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    const initial: Record<string, boolean> = {};
+    for (const b of result.blocks ?? []) {
+      if (!b.enabled) initial[b.id] = true;
+    }
+    setDisabledIds(initial);
+    setFeedbackSent(null);
+    setPublished(false);
+  }, [result.id, result.blocks]);
+
+  const allBlocks = useMemo(() => buildSyntheticBlocks(result), [result]);
+  const enabledBlocks = useMemo(
+    () => allBlocks.filter((b) => !disabledIds[b.id] && b.content.trim()),
+    [allBlocks, disabledIds]
+  );
+
+  const displayedPrompt = useMemo(() => {
+    const joined = enabledBlocks.map((b) => b.content.trim()).join("\n\n");
+    switch (activeTab) {
+      case "poteto": {
+        const skillsNote =
+          result.matched_skills.length > 0
+            ? result.matched_skills.join(", ")
+            : "poteto-mode, unslop, show-me-your-work";
+        return `/poteto-mode Execute the specification below rigorously using [${skillsNote}]. Inspect/trace relevant subsystems first, enforce all invariants, and provide empirical verification output before finishing.\n\n${joined}`;
+      }
+      case "xml":
+        return formatXml(enabledBlocks, result);
+      case "compact":
+        return formatCompact(enabledBlocks);
+      case "gdd":
+        return formatGddSpec(enabledBlocks, result);
+      default:
+        return joined;
+    }
+  }, [activeTab, enabledBlocks, result]);
+
+  const handleToggleBlock = (id: string) => {
+    setDisabledIds((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
+
+  const handleCopy = async () => {
+    await copyToClipboard(displayedPrompt);
+    void api.playMicroSound("copy");
+    void api.recordPromptCopied(
+      result.intent.detected_domain,
+      result.matched_skills,
+      result.injected_keywords
+    );
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1800);
+  };
+
+  const handlePublishClick = async () => {
+    if (!onPublishToHub || publishing || published) return;
+    setPublishing(true);
+    try {
+      await onPublishToHub();
+      setPublished(true);
+    } finally {
+      setPublishing(false);
+    }
+  };
+
+  const handleAddKw = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = newKw.trim();
+    if (!cleaned) return;
+    onAddExtraKeyword(cleaned);
+    setNewKw("");
+  };
+
+  const handleRefineSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = refineText.trim();
+    if (!cleaned || isSynthesizing) return;
+    onRefine(cleaned);
+    setRefineText("");
+  };
+
+  const lvl = Math.min(5, Math.max(1, result.intent.inferred_complexity || 3));
+
+  return (
+    <section className="space-y-4">
+      {/* Output Document Sheet */}
+      <div className="border border-[var(--line)] bg-[#161616]">
+        {/* Architectural Telemetry Header */}
+        <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[var(--line)] px-5 py-4">
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] tracking-[0.08em] uppercase">
+              <span className="border border-[var(--line-strong)] px-2 py-0.5 text-[#EBEBEB]">
+                {result.intent.detected_domain}
+              </span>
+              {result.intent.sub_domain && (
+                <span className="text-[var(--ink-2)]">
+                  / {result.intent.sub_domain}
+                </span>
+              )}
+              <span className="border border-[var(--line)] px-2 py-0.5 tabular-nums text-[var(--ink-2)]">
+                DEPTH 0{lvl}/05
+              </span>
+            </div>
+            <p className="text-xs text-[var(--ink-3)]">
+              {result.intent.complexity_rationale}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {result.matched_skills.map((skillId) => (
+              <span
+                key={skillId}
+                className="border border-[var(--line)] bg-[#0A0A0A] px-2 py-0.5 font-mono text-[10px] tracking-[0.06em] text-[var(--ink-2)]"
+              >
+                /{skillId}
+              </span>
+            ))}
+          </div>
+        </div>
+
+        {/* Interactive Keywords Strip */}
+        <div className="border-b border-[var(--line)] bg-[#0A0A0A]/40 px-5 py-3">
+          <div className="mb-2 flex items-center justify-between font-mono text-[10px] tracking-[0.12em] text-[var(--ink-3)] uppercase">
+            <span>INJECTED TERMINOLOGY &amp; SYMBOLS</span>
+            <span>CLICK × TO EXCLUDE</span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {result.injected_keywords.map((kw) => {
+              const isExtra = extraKeywords.some(
+                (ex) => ex.toLowerCase() === kw.toLowerCase()
+              );
+              return (
+                <span
+                  key={kw}
+                  className={`inline-flex items-center gap-1.5 border px-2 py-0.5 font-mono text-[11px] ${
+                    isExtra
+                      ? "border-[#EBEBEB] bg-[#EBEBEB] text-[#0A0A0A]"
+                      : "border-[var(--line)] bg-[#0A0A0A] text-[#EBEBEB]"
+                  }`}
+                >
+                  <span>{kw}</span>
+                  <button
+                    type="button"
+                    onClick={() => onExcludeKeyword(kw)}
+                    title={`Exclude "${kw}"`}
+                    className={
+                      isExtra
+                        ? "text-[#0A0A0A]/70 hover:text-[#0A0A0A]"
+                        : "text-[var(--ink-3)] hover:text-[#EBEBEB]"
+                    }
+                  >
+                    <X className="h-2.5 w-2.5" />
+                  </button>
+                </span>
+              );
+            })}
+
+            {excludedKeywords.map((kw) => (
+              <button
+                key={`excluded-${kw}`}
+                type="button"
+                onClick={() => onRestoreExcludedKeyword(kw)}
+                title="Click to restore"
+                className="border border-dashed border-[var(--line)] px-2 py-0.5 font-mono text-[11px] text-[var(--ink-3)] line-through hover:text-[#EBEBEB]"
+              >
+                {kw}
+              </button>
+            ))}
+
+            <form onSubmit={handleAddKw} className="inline-flex items-center gap-1">
+              <input
+                type="text"
+                value={newKw}
+                onChange={(e) => setNewKw(e.target.value)}
+                placeholder="+ add term"
+                className="w-28 border border-[var(--line)] bg-[#0A0A0A] px-2 py-0.5 font-mono text-[11px] text-[#EBEBEB] placeholder-[var(--ink-3)] outline-none focus:border-[var(--line-strong)]"
+              />
+              {newKw.trim() && (
+                <button
+                  type="submit"
+                  className="bg-[#EBEBEB] p-1 text-[#0A0A0A] hover:bg-white"
+                >
+                  <Plus className="h-3 w-3" />
+                </button>
+              )}
+            </form>
+          </div>
+        </div>
+
+        {/* Modular Blueprint Blocks Bar */}
+        {allBlocks.length > 1 && (
+          <div className="flex flex-wrap items-center gap-1.5 border-b border-[var(--line)] bg-[#0A0A0A]/25 px-5 py-2.5">
+            <span className="mr-1 font-mono text-[10px] tracking-[0.12em] text-[var(--ink-3)] uppercase">
+              BLOCKS:
+            </span>
+            {allBlocks.map((b) => {
+              const active = !disabledIds[b.id];
+              return (
+                <button
+                  key={b.id}
+                  type="button"
+                  onClick={() => handleToggleBlock(b.id)}
+                  title={active ? `Mute ${b.title}` : `Enable ${b.title}`}
+                  className={`border px-2 py-0.5 font-mono text-[10px] tracking-[0.06em] uppercase transition-colors ${
+                    active
+                      ? "border-[var(--line-strong)] bg-[#0A0A0A] text-[#EBEBEB]"
+                      : "border-dashed border-[var(--line)] bg-transparent text-[var(--ink-3)] line-through"
+                  }`}
+                >
+                  {b.index} {b.title}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Output Mode Tabs + Copy Action */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--line)] px-5">
+          <div className="flex flex-wrap items-center gap-1">
+            {(
+              [
+                ["master", "MARKDOWN"],
+                ["poteto", "/POTETO-MODE"],
+                ["xml", "CLAUDE XML"],
+                ["compact", "COMPACT"],
+                ["gdd", "GDD / SPEC"],
+                [
+                  "upgrades",
+                  `DIFFS (${result.wording_upgrades?.length ?? 0})`,
+                ],
+              ] as [OutputTab, string][]
+            ).map(([tabId, label]) => {
+              const active = activeTab === tabId;
+              return (
+                <button
+                  key={tabId}
+                  type="button"
+                  onClick={() => setActiveTab(tabId)}
+                  className={`relative px-2.5 py-3 font-mono text-[10.5px] tracking-[0.1em] uppercase transition-colors ${
+                    active
+                      ? "text-[#EBEBEB]"
+                      : "text-[var(--ink-3)] hover:text-[var(--ink-2)]"
+                  }`}
+                >
+                  <span>{label}</span>
+                  {active && (
+                    <span className="absolute right-2.5 bottom-0 left-2.5 h-[1px] bg-[#EBEBEB]" />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
+          {activeTab !== "upgrades" && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {onFeedback && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFeedbackSent("good");
+                      onFeedback(true);
+                    }}
+                    title="Boost terms & skills that generated this prompt"
+                    className={`border px-2 py-1 font-mono text-[9.5px] tracking-[0.08em] uppercase transition-colors ${
+                      feedbackSent === "good"
+                        ? "border-[#EBEBEB] bg-[#EBEBEB] text-[#0A0A0A]"
+                        : "border-[var(--line)] bg-[#0A0A0A] text-[var(--ink-3)] hover:border-[var(--line-strong)] hover:text-[#EBEBEB]"
+                    }`}
+                  >
+                    WORKED
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFeedbackSent("bad");
+                      onFeedback(false);
+                    }}
+                    title="Down-rank skills that didn't help here"
+                    className={`border px-2 py-1 font-mono text-[9.5px] tracking-[0.08em] uppercase transition-colors ${
+                      feedbackSent === "bad"
+                        ? "border-[#EBEBEB] bg-[#161616] text-[#EBEBEB]"
+                        : "border-[var(--line)] bg-[#0A0A0A] text-[var(--ink-3)] hover:border-[var(--line-strong)] hover:text-[#EBEBEB]"
+                    }`}
+                  >
+                    NEEDS WORK
+                  </button>
+                </>
+              )}
+              {onPublishToHub && (
+                <button
+                  type="button"
+                  disabled={publishing || published}
+                  onClick={() => void handlePublishClick()}
+                  className="border border-[var(--line)] bg-[#0A0A0A] px-2.5 py-1 font-mono text-[9.5px] tracking-[0.08em] text-[var(--ink-2)] uppercase transition-colors hover:border-[var(--line-strong)] hover:text-[#EBEBEB] disabled:opacity-50"
+                >
+                  {published
+                    ? "PUBLISHED"
+                    : publishing
+                      ? "PUBLISHING..."
+                      : "SHARE TO HUB"}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleCopy}
+                className="inline-flex items-center gap-1.5 border border-[var(--line-strong)] bg-[#0A0A0A] px-3 py-1.5 font-mono text-[10px] tracking-[0.12em] text-[#EBEBEB] uppercase transition-colors hover:bg-[#EBEBEB] hover:text-[#0A0A0A]"
+              >
+                {copied ? (
+                  <>
+                    <Check className="h-3 w-3" />
+                    <span>COPIED</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="h-3 w-3" />
+                    <span>COPY</span>
+                  </>
+                )}
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Body Content */}
+        {activeTab === "upgrades" ? (
+          <div className="space-y-6 p-6 text-xs">
+            {result.wording_upgrades && result.wording_upgrades.length > 0 && (
+              <div>
+                <h4 className="mb-3 font-mono text-[10px] tracking-[0.14em] text-[var(--ink-2)] uppercase">
+                  SPOKEN WORDING → PRACTITIONER WORDING
+                </h4>
+                <div className="divide-y divide-[var(--line)] border border-[var(--line)] bg-[#0A0A0A]">
+                  {result.wording_upgrades.map((diff, idx) => (
+                    <div key={idx} className="space-y-1 p-3.5">
+                      <div className="flex flex-wrap items-center gap-2 font-mono text-[12px]">
+                        <span className="text-[var(--ink-3)] line-through">
+                          &ldquo;{diff.original}&rdquo;
+                        </span>
+                        <ArrowRight className="h-3 w-3 shrink-0 text-[var(--ink-3)]" />
+                        <span className="text-[#EBEBEB]">{diff.upgraded}</span>
+                      </div>
+                      <p className="text-[11px] text-[var(--ink-3)]">
+                        {diff.reason}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div>
+              <h4 className="mb-2 font-mono text-[10px] tracking-[0.14em] text-[var(--ink-2)] uppercase">
+                SYNTHESIS CHANGELOG
+              </h4>
+              <ul className="space-y-1.5 text-xs text-[var(--ink-2)]">
+                {result.upgrade_summary.map((u, idx) => (
+                  <li key={idx} className="flex items-start gap-2.5">
+                    <span className="font-mono text-[10px] text-[var(--ink-3)]">
+                      {String(idx + 1).padStart(2, "0")}
+                    </span>
+                    <span>{u}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            {result.intent.implicit_requirements.length > 0 && (
+              <div>
+                <h4 className="mb-2 font-mono text-[10px] tracking-[0.14em] text-[var(--ink-2)] uppercase">
+                  INFERRED IMPLICIT REQUIREMENTS
+                </h4>
+                <ul className="space-y-1 text-xs text-[var(--ink-3)]">
+                  {result.intent.implicit_requirements.map((req, idx) => (
+                    <li key={idx}>— {req}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+        ) : (
+          <pre className="max-h-[460px] overflow-y-auto whitespace-pre-wrap bg-[#0A0A0A]/50 p-6 font-mono text-[12.5px] leading-[1.72] text-[#EBEBEB]">
+            {displayedPrompt}
+          </pre>
+        )}
+
+        {/* Refinement Bar */}
+        <form
+          onSubmit={handleRefineSubmit}
+          className="flex items-center gap-3 border-t border-[var(--line)] bg-[#0A0A0A]/60 px-5 py-3"
+        >
+          <input
+            type="text"
+            value={refineText}
+            onChange={(e) => setRefineText(e.target.value)}
+            placeholder="Refine prompt (e.g. 'Make deeper / AAA', 'Shorter', 'Add rollback netcode', 'Exclude TAA')..."
+            className="flex-1 bg-transparent font-mono text-xs text-[#EBEBEB] placeholder-[var(--ink-3)] outline-none"
+          />
+          <button
+            type="submit"
+            disabled={!refineText.trim() || isSynthesizing}
+            className="inline-flex items-center gap-1.5 border border-[var(--line-strong)] px-3 py-1.5 font-mono text-[10px] tracking-[0.12em] text-[#EBEBEB] uppercase transition-colors hover:bg-[#EBEBEB] hover:text-[#0A0A0A] disabled:opacity-35"
+          >
+            <Send className="h-3 w-3" />
+            <span>APPLY</span>
+          </button>
+        </form>
+      </div>
+
+      {/* Collapsible Live Web Research Sources */}
+      {result.research && (
+        <div className="border border-[var(--line)] bg-[#161616]">
+          <button
+            type="button"
+            onClick={() => setShowResearch((v) => !v)}
+            className="flex w-full items-center justify-between px-5 py-3 text-left font-mono text-[11px] tracking-[0.1em] text-[var(--ink-2)] uppercase transition-colors hover:text-[#EBEBEB]"
+          >
+            <span>
+              LIVE WEB RESEARCH · {result.research.sources.length} SOURCES ·{" "}
+              {result.research.techniques.length} TECHNIQUES
+            </span>
+            {showResearch ? (
+              <ChevronUp className="h-3.5 w-3.5" />
+            ) : (
+              <ChevronDown className="h-3.5 w-3.5" />
+            )}
+          </button>
+
+          {showResearch && (
+            <div className="space-y-4 border-t border-[var(--line)] p-5 text-xs">
+              {result.research.techniques.length > 0 && (
+                <div>
+                  <div className="mb-1.5 font-mono text-[10px] tracking-[0.12em] text-[var(--ink-2)] uppercase">
+                    MINED TECHNIQUES
+                  </div>
+                  <ul className="space-y-1 text-[var(--ink-3)]">
+                    {result.research.techniques.map((t, i) => (
+                      <li key={i}>— {t}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {result.research.anti_patterns.length > 0 && (
+                <div>
+                  <div className="mb-1.5 font-mono text-[10px] tracking-[0.12em] text-[var(--ink-2)] uppercase">
+                    PITFALLS AVOIDED
+                  </div>
+                  <ul className="space-y-1 text-[var(--ink-3)]">
+                    {result.research.anti_patterns.map((ap, i) => (
+                      <li key={i}>— {ap}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {result.research.sources.length > 0 && (
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {result.research.sources.map((src, i) => (
+                    <a
+                      key={i}
+                      href={src.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="group border border-[var(--line)] bg-[#0A0A0A] p-3 transition-colors hover:border-[var(--line-strong)]"
+                    >
+                      <div className="flex items-start justify-between gap-2 font-medium text-[#EBEBEB]">
+                        <span className="line-clamp-1">{src.title}</span>
+                        <ExternalLink className="h-3 w-3 shrink-0 text-[var(--ink-3)] group-hover:text-[#EBEBEB]" />
+                      </div>
+                      <p className="mt-1 line-clamp-2 text-[11px] text-[var(--ink-3)]">
+                        {src.snippet}
+                      </p>
+                    </a>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+    </section>
+  );
+};

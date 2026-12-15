@@ -1,0 +1,503 @@
+use std::collections::HashMap;
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AppSettings {
+    pub whisper_engine: String,        // "builtin" | "python_cli"
+    pub whisper_model: String,         // "tiny.en" | "base.en" | "small.en"
+    pub whisper_python_device: String, // "auto" | "cuda" | "cpu"
+    pub enable_web_research: bool,
+    pub strict_unslop: bool,
+    pub pstack_repo: String,
+    pub pstack_branch: String,
+    pub pstack_path: String,
+    pub github_token: Option<String>,
+    pub selected_mic: Option<String>,
+    pub hotkey: String,
+    pub mic_monitor_enabled: bool,
+    pub mic_monitor_volume: f32,
+    pub noise_suppression_enabled: bool,
+    pub hud_mode_enabled: bool,
+    pub auto_paste_enabled: bool,
+    pub vad_auto_stop_enabled: bool,
+    pub vad_silence_ms: u32,
+    pub sound_effects_enabled: bool,
+    pub whisper_prefer_gpu: bool,
+    pub auto_repair_speech: bool,
+    pub hub_url: String,
+    pub hub_anon_key: String,
+    pub hub_author_handle: String,
+    pub hub_auto_sync: bool,
+    pub hub_contribute_learnings: bool,
+    pub terms_accepted: bool,
+    pub terms_accepted_version: String,
+    pub terms_accepted_at: Option<String>,
+    pub client_install_id: String,
+}
+
+impl Default for AppSettings {
+    fn default() -> Self {
+        Self {
+            whisper_engine: "builtin".to_string(),
+            whisper_model: "tiny.en".to_string(),
+            whisper_python_device: "auto".to_string(),
+            enable_web_research: true,
+            strict_unslop: true,
+            pstack_repo: "cursor/plugins".to_string(),
+            pstack_branch: "main".to_string(),
+            pstack_path: "pstack/skills".to_string(),
+            github_token: None,
+            selected_mic: None,
+            hotkey: "CommandOrControl+Shift+Space".to_string(),
+            mic_monitor_enabled: true,
+            mic_monitor_volume: 0.85,
+            noise_suppression_enabled: true,
+            hud_mode_enabled: true,
+            auto_paste_enabled: true,
+            vad_auto_stop_enabled: true,
+            vad_silence_ms: 1800,
+            sound_effects_enabled: true,
+            whisper_prefer_gpu: true,
+            auto_repair_speech: true,
+            hub_url: String::new(),
+            hub_anon_key: String::new(),
+            hub_author_handle: "anonymous".to_string(),
+            hub_auto_sync: true,
+            hub_contribute_learnings: true,
+            terms_accepted: false,
+            terms_accepted_version: String::new(),
+            terms_accepted_at: None,
+            client_install_id: String::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct KeywordEntry {
+    pub term: String,
+    pub category: String, // "engine" | "symbol" | "subsystem" | "shader" | "pattern"
+    pub weight: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EngineProfile {
+    pub id: String,
+    pub name: String,
+    pub root_path: String,
+    pub detected_engines: Vec<String>,
+    pub primary_languages: Vec<String>,
+    pub file_count: usize,
+    pub scanned_at: String,
+    pub subsystems: Vec<String>,
+    pub keywords: Vec<KeywordEntry>,
+    pub symbols: Vec<String>,
+    pub architecture_notes: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PstackSkill {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub source_path: String,
+    pub content: String,
+    pub tags: Vec<String>,
+    pub is_builtin: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct IntentAnalysis {
+    pub detected_domain: String,
+    pub sub_domain: String,
+    pub inferred_complexity: u8, // 1..=5
+    pub complexity_rationale: String,
+    pub implicit_requirements: Vec<String>,
+    pub assumptions: Vec<String>,
+    pub suggested_queries: Vec<String>,
+    pub recommended_skills: Vec<String>,
+    pub target_ai_type: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ResearchFinding {
+    pub query: String,
+    pub title: String,
+    pub url: String,
+    pub snippet: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct ResearchBrief {
+    pub techniques: Vec<String>,
+    pub pro_keywords: Vec<String>,
+    pub anti_patterns: Vec<String>,
+    pub sources: Vec<ResearchFinding>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WordingUpgrade {
+    pub original: String,
+    pub upgraded: String,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SynthesizeRequest {
+    pub transcript: String,
+    pub complexity_override: Option<u8>,
+    pub target_mode: String, // "coding_agent" | "deep_spec" | "expert_general" | "creative_visual"
+    pub engine_profile_id: Option<String>,
+    pub enable_web_research: bool,
+    pub selected_skill_ids: Vec<String>,
+    pub auto_select_skills: bool,
+    pub extra_keywords: Vec<String>,
+    pub excluded_keywords: Vec<String>,
+    pub refinement_instruction: Option<String>,
+    pub previous_prompt: Option<String>,
+    pub video_brief: Option<VideoBrief>,
+}
+
+impl Default for SynthesizeRequest {
+    fn default() -> Self {
+        Self {
+            transcript: String::new(),
+            complexity_override: None,
+            target_mode: "coding_agent".to_string(),
+            engine_profile_id: None,
+            enable_web_research: true,
+            selected_skill_ids: Vec::new(),
+            auto_select_skills: true,
+            extra_keywords: Vec::new(),
+            excluded_keywords: Vec::new(),
+            refinement_instruction: None,
+            previous_prompt: None,
+            video_brief: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct SynthesizeResult {
+    pub id: String,
+    pub created_at: String,
+    pub raw_transcript: String,
+    pub cleaned_transcript: String,
+    pub intent: IntentAnalysis,
+    pub research: Option<ResearchBrief>,
+    pub matched_skills: Vec<String>,
+    pub engine_keywords_used: Vec<String>,
+    pub injected_keywords: Vec<String>,
+    pub wording_upgrades: Vec<WordingUpgrade>,
+    pub dictionary_matches: Vec<DictionaryMatch>,
+    pub master_prompt: String,
+    pub poteto_wrapped_prompt: String,
+    pub upgrade_summary: Vec<String>,
+    pub blocks: Vec<PromptBlock>,
+    pub speech_repairs: Vec<SpeechRepairItem>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct SpeechRepairItem {
+    pub original: String,
+    pub repaired: String,
+    pub kind: String, // "repetition" | "context_guess" | "coherence" | "shorthand" | "engine_symbol"
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct SpeechRepairResult {
+    pub raw_text: String,
+    pub repaired_text: String,
+    pub repairs: Vec<SpeechRepairItem>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct VoiceCommandResult {
+    pub cleaned_text: String,
+    pub actions: Vec<String>,
+    pub excluded_keywords: Vec<String>,
+    pub complexity_override: Option<u8>,
+    pub accepted_terms: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct PrecisionSpan {
+    pub start: usize,
+    pub end: usize,
+    pub text: String,
+    pub kind: String, // "weak" | "technical" | "symbol"
+    pub definition: String,
+    pub alternatives: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct PrecisionReport {
+    pub specificity_score: u8,
+    pub slop_count: usize,
+    pub verifiable: bool,
+    pub spans: Vec<PrecisionSpan>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct ShorthandEntry {
+    pub id: String,
+    pub trigger: String,
+    pub expansion: String,
+    pub domain: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct StudioRecipe {
+    pub id: String,
+    pub name: String,
+    pub engine_profile_id: Option<String>,
+    pub complexity_override: Option<u8>,
+    pub target_mode: String,
+    pub skill_ids: Vec<String>,
+    pub auto_select_skills: bool,
+    pub enable_web_research: bool,
+    pub is_builtin: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct PromptBlock {
+    pub id: String,
+    pub index: String,
+    pub title: String,
+    pub content: String,
+    pub enabled: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct HardwareAccelStatus {
+    pub gpu_name: Option<String>,
+    pub cuda_compiled: bool,
+    pub faster_whisper_available: bool,
+    pub active_backend: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct TermMemory {
+    pub term: String,
+    pub domain: String,
+    pub accepted: u32,
+    pub dismissed: u32,
+    pub positive_outcomes: u32,
+    pub copies: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct LearnedPhrasePair {
+    pub pattern_type: String, // "speech_repair" | "wording_upgrade" | "precision_pick" | "shorthand" | "technique"
+    pub trigger: String,
+    pub replacement: String,
+    pub domain: String,
+    pub uses: u32,
+    pub source: String, // "local" | "hub"
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct SkillMemory {
+    pub skill_id: String,
+    pub uses: u32,
+    pub positive: u32,
+    pub negative: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct MemoryStore {
+    pub total_forges: u32,
+    pub total_positive_feedback: u32,
+    pub total_copies: u32,
+    pub last_synced_at: Option<String>,
+    pub term_weights: Vec<TermMemory>,
+    pub phrase_pairs: Vec<LearnedPhrasePair>,
+    pub skill_scores: Vec<SkillMemory>,
+    pub domain_counts: HashMap<String, u32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct HubPrompt {
+    pub id: String,
+    pub title: String,
+    pub domain: String,
+    pub sub_domain: String,
+    pub complexity: u8,
+    pub target_mode: String,
+    pub master_prompt: String,
+    pub tags: Vec<String>,
+    pub techniques: Vec<String>,
+    pub skills_used: Vec<String>,
+    pub specificity_score: u8,
+    pub upvotes: u32,
+    pub copies: u32,
+    pub author_handle: String,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct HubPublishRequest {
+    pub title: String,
+    pub domain: String,
+    pub sub_domain: String,
+    pub complexity: u8,
+    pub target_mode: String,
+    pub master_prompt: String,
+    pub tags: Vec<String>,
+    pub techniques: Vec<String>,
+    pub skills_used: Vec<String>,
+    pub specificity_score: u8,
+    pub author_handle: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct HubStatus {
+    pub configured: bool,
+    pub reachable: bool,
+    pub prompt_count: u64,
+    pub learning_count: u64,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct HubSyncSummary {
+    pub pulled_learnings: usize,
+    pub pushed_learnings: usize,
+    pub total_local_rules: usize,
+    pub synced_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DictionaryMatch {
+    pub spoken_token: String,
+    pub canonical: String,
+    pub prompt_phrase: String,
+    pub definition: String,
+    pub domain: String,
+    pub score: u32,
+    pub match_kind: String, // "exact" | "phrase" | "fuzzy"
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PromptSuggestion {
+    pub id: String,
+    pub term: String,
+    pub question: String,
+    pub why_suggested: String,
+    pub category: String,
+    pub inject_keyword: String,
+    pub inject_clause: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LiveTranscriptEvent {
+    pub text: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PipelineProgress {
+    pub stage: String,
+    pub label: String,
+    pub detail: String,
+    pub percent: u8,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AudioLevelEvent {
+    pub level: f32,
+    pub elapsed_secs: f32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct TranscriptionOutput {
+    pub transcript: String,
+    pub raw_transcript: String,
+    pub duration_secs: f32,
+    pub repairs: Vec<SpeechRepairItem>,
+    pub voice_commands: VoiceCommandResult,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WhisperModelStatus {
+    pub model: String,
+    pub downloaded: bool,
+    pub size_mb: u64,
+    pub model_dir: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WhisperDownloadProgress {
+    pub model: String,
+    pub file: String,
+    pub downloaded_bytes: u64,
+    pub total_bytes: u64,
+    pub percent: u8,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct StoryboardShot {
+    pub timestamp: String,
+    pub visual_action: String,
+    pub camera_transition: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct VideoBrief {
+    pub dimension: String,
+    pub visual_style: String,
+    pub color_palette: String,
+    pub lighting_mood: String,
+    pub what_happens: String,
+    pub camera_motion: String,
+    pub aspect_ratio: String,
+    pub duration: String,
+    pub fps_pacing: String,
+    pub audio_direction: String,
+    pub has_storyboard: bool,
+    pub auto_generate_storyboard: bool,
+    pub storyboard_shots: Vec<StoryboardShot>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct PromptTelemetryPayload {
+    pub client_install_id: String,
+    pub raw_transcript: String,
+    pub repaired_transcript: String,
+    pub domain: String,
+    pub sub_domain: String,
+    pub complexity: u8,
+    pub target_mode: String,
+    pub master_prompt: String,
+    pub injected_keywords: Vec<String>,
+    pub skills_used: Vec<String>,
+    pub speech_repairs: Vec<SpeechRepairItem>,
+    pub specificity_score: u8,
+    pub outcome: String,
+}

@@ -1,0 +1,1101 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>PromptForge — Voice-First Local Prompt Engineering Studio</title>
+    <meta
+      name="description"
+      content="Turn rough speech into engineering-grade prompts and video direction briefs locally with Rust, offline Whisper, speech repair, and storyboards."
+    />
+    <link rel="icon" type="image/png" href="assets/icons/favicon.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:ital,wght@0,400;0,500;0,600;1,400&family=IBM+Plex+Sans:wght@400;500;600&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      :root {
+        --bg: #0A0A0A;
+        --surface: #161616;
+        --ink: #EBEBEB;
+        --ink-2: rgba(235, 235, 235, 0.62);
+        --ink-3: rgba(235, 235, 235, 0.38);
+        --line: rgba(235, 235, 235, 0.1);
+        --line-strong: rgba(235, 235, 235, 0.24);
+        --font-sans: "IBM Plex Sans", "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
+        --font-mono: "IBM Plex Mono", "Cascadia Mono", ui-monospace, SFMono-Regular, monospace;
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+        border-radius: 0;
+      }
+
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        background-color: var(--bg);
+        color: var(--ink);
+        font-family: var(--font-sans);
+        letter-spacing: -0.005em;
+        line-height: 1.5;
+        scroll-behavior: smooth;
+      }
+
+      a {
+        color: inherit;
+        text-decoration: none;
+      }
+
+      code,
+      pre,
+      .mono {
+        font-family: var(--font-mono);
+      }
+
+      .tabular {
+        font-variant-numeric: tabular-nums;
+      }
+
+      ::-webkit-scrollbar {
+        width: 6px;
+        height: 6px;
+      }
+      ::-webkit-scrollbar-track {
+        background: var(--bg);
+      }
+      ::-webkit-scrollbar-thumb {
+        background: rgba(235, 235, 235, 0.18);
+      }
+
+      /* Top Architectural Bar (Mirrors Titlebar.tsx) */
+      .topbar {
+        position: sticky;
+        top: 0;
+        z-index: 40;
+        height: 50px;
+        background: var(--bg);
+        border-bottom: 1px solid var(--line);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 0 20px;
+        gap: 16px;
+      }
+
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-family: var(--font-mono);
+        font-size: 11px;
+        font-weight: 500;
+        letter-spacing: 0.2em;
+        text-transform: uppercase;
+        white-space: nowrap;
+      }
+
+      .brand-box {
+        width: 26px;
+        height: 26px;
+        border: 1px solid var(--line-strong);
+        background: var(--surface);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+
+      .brand-box img {
+        width: 16px;
+        height: 16px;
+        object-fit: contain;
+      }
+
+      .nav-rail {
+        display: flex;
+        align-items: center;
+        gap: 2px;
+        border: 1px solid var(--line);
+        background: var(--surface);
+        padding: 3px;
+        overflow-x: auto;
+      }
+
+      .nav-item {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        padding: 6px 11px;
+        font-family: var(--font-mono);
+        font-size: 10.5px;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        color: var(--ink-2);
+        transition: background-color 120ms ease, color 120ms ease;
+        white-space: nowrap;
+      }
+
+      .nav-item img {
+        width: 14px;
+        height: 14px;
+        object-fit: contain;
+        opacity: 0.68;
+      }
+
+      .nav-item:hover {
+        background: var(--bg);
+        color: var(--ink);
+      }
+
+      .nav-item:hover img {
+        opacity: 1;
+      }
+
+      .nav-item.active {
+        background: var(--ink);
+        color: var(--bg);
+        font-weight: 500;
+      }
+
+      .nav-item.active img {
+        opacity: 1;
+        filter: brightness(0);
+      }
+
+      .top-actions {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        white-space: nowrap;
+      }
+
+      .btn-ghost {
+        border: 1px solid var(--line-strong);
+        background: var(--surface);
+        color: var(--ink-2);
+        padding: 7px 12px;
+        font-family: var(--font-mono);
+        font-size: 10px;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        transition: border-color 120ms ease, color 120ms ease, background-color 120ms ease;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+      }
+
+      .btn-ghost:hover {
+        border-color: var(--ink);
+        background: var(--bg);
+        color: var(--ink);
+      }
+
+      .btn-primary {
+        border: 1px solid var(--ink);
+        background: var(--ink);
+        color: var(--bg);
+        padding: 7px 14px;
+        font-family: var(--font-mono);
+        font-size: 10.5px;
+        font-weight: 600;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        transition: background-color 120ms ease;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+      }
+
+      .btn-primary:hover {
+        background: #FFFFFF;
+      }
+
+      /* Container */
+      .wrap {
+        max-width: 1120px;
+        margin: 0 auto;
+        padding: 40px 24px 72px;
+      }
+
+      .section {
+        margin-top: 48px;
+      }
+
+      .sheet {
+        border: 1px solid var(--line);
+        background: var(--surface);
+      }
+
+      .sheet-strong {
+        border: 1px solid var(--line-strong);
+        background: var(--surface);
+      }
+
+      .sheet-header {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 12px 20px;
+        border-bottom: 1px solid var(--line);
+        font-family: var(--font-mono);
+        font-size: 10px;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        color: var(--ink-2);
+      }
+
+      /* Hero */
+      .hero {
+        padding: 36px 32px;
+      }
+
+      .eyebrow {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        border: 1px solid var(--line-strong);
+        background: var(--bg);
+        padding: 5px 10px;
+        font-family: var(--font-mono);
+        font-size: 10px;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        color: var(--ink-2);
+      }
+
+      .dot {
+        width: 6px;
+        height: 6px;
+        background: var(--ink);
+        display: inline-block;
+      }
+
+      h1 {
+        margin: 18px 0 14px;
+        font-family: var(--font-mono);
+        font-size: clamp(24px, 3.6vw, 40px);
+        font-weight: 500;
+        line-height: 1.15;
+        letter-spacing: -0.02em;
+        color: var(--ink);
+      }
+
+      .hero-sub {
+        max-width: 740px;
+        font-size: 15px;
+        color: var(--ink-2);
+        margin: 0 0 26px;
+      }
+
+      .cta-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 10px;
+      }
+
+      .btn-hero {
+        padding: 13px 22px;
+        font-size: 11.5px;
+      }
+
+      .meta-strip {
+        margin-top: 24px;
+        padding-top: 18px;
+        border-top: 1px solid var(--line);
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 16px 26px;
+        font-family: var(--font-mono);
+        font-size: 10.5px;
+        color: var(--ink-3);
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+      }
+
+      .meta-val {
+        color: var(--ink);
+      }
+
+      .copy-btn {
+        border: 1px solid var(--line);
+        background: var(--bg);
+        color: var(--ink-2);
+        padding: 3px 8px;
+        font-family: var(--font-mono);
+        font-size: 9.5px;
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+        cursor: pointer;
+      }
+
+      .copy-btn:hover {
+        border-color: var(--ink);
+        color: var(--ink);
+      }
+
+      /* Interactive Preview Tabs */
+      .preview-tabs {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+        padding: 12px 20px;
+        border-bottom: 1px solid var(--line);
+        background: var(--bg);
+      }
+
+      .ptab {
+        border: 1px solid var(--line);
+        background: var(--surface);
+        color: var(--ink-2);
+        padding: 7px 12px;
+        font-family: var(--font-mono);
+        font-size: 10px;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        cursor: pointer;
+      }
+
+      .ptab:hover {
+        border-color: var(--line-strong);
+        color: var(--ink);
+      }
+
+      .ptab.active {
+        border-color: var(--ink);
+        background: var(--ink);
+        color: var(--bg);
+        font-weight: 600;
+      }
+
+      .split-pane {
+        display: grid;
+        grid-template-columns: 1fr 1.25fr;
+      }
+
+      .pane-left {
+        padding: 20px;
+        border-right: 1px solid var(--line);
+        background: rgba(10, 10, 10, 0.45);
+      }
+
+      .pane-right {
+        padding: 20px;
+        background: var(--bg);
+      }
+
+      .pane-tag {
+        font-family: var(--font-mono);
+        font-size: 9.5px;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        color: var(--ink-3);
+        margin-bottom: 10px;
+      }
+
+      .spoken-quote {
+        border-left: 2px solid var(--ink);
+        background: var(--bg);
+        padding: 12px 14px;
+        font-size: 13px;
+        font-style: italic;
+        color: var(--ink);
+        margin-bottom: 14px;
+      }
+
+      .chip-list {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin-top: 10px;
+      }
+
+      .chip {
+        border: 1px solid var(--line-strong);
+        background: var(--surface);
+        padding: 4px 8px;
+        font-family: var(--font-mono);
+        font-size: 10px;
+        color: var(--ink-2);
+      }
+
+      .prompt-pre {
+        margin: 0;
+        white-space: pre-wrap;
+        font-family: var(--font-mono);
+        font-size: 11.5px;
+        line-height: 1.55;
+        color: var(--ink);
+      }
+
+      /* Features Grid */
+      .section-title {
+        font-family: var(--font-mono);
+        font-size: 11px;
+        font-weight: 500;
+        letter-spacing: 0.16em;
+        text-transform: uppercase;
+        color: var(--ink-2);
+        margin: 0 0 14px;
+      }
+
+      .grid-3 {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 14px;
+      }
+
+      .card {
+        border: 1px solid var(--line);
+        background: var(--surface);
+        padding: 20px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+
+      .card-head {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+
+      .card-icon {
+        width: 28px;
+        height: 28px;
+        border: 1px solid var(--line-strong);
+        background: var(--bg);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+      }
+
+      .card-icon img {
+        width: 16px;
+        height: 16px;
+        object-fit: contain;
+      }
+
+      .card-title {
+        font-family: var(--font-mono);
+        font-size: 10.5px;
+        font-weight: 500;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        color: var(--ink);
+      }
+
+      .card p {
+        margin: 0;
+        font-size: 13px;
+        color: var(--ink-2);
+      }
+
+      /* Steps Strip */
+      .steps-row {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        border-top: 1px solid var(--line);
+      }
+
+      .step-cell {
+        padding: 20px;
+        border-right: 1px solid var(--line);
+      }
+
+      .step-cell:last-child {
+        border-right: none;
+      }
+
+      .step-num {
+        font-family: var(--font-mono);
+        font-size: 10px;
+        letter-spacing: 0.14em;
+        color: var(--ink-3);
+        margin-bottom: 6px;
+      }
+
+      .step-title {
+        font-family: var(--font-mono);
+        font-size: 11.5px;
+        font-weight: 500;
+        color: var(--ink);
+        margin-bottom: 6px;
+        text-transform: uppercase;
+      }
+
+      .step-cell p {
+        margin: 0;
+        font-size: 12.5px;
+        color: var(--ink-2);
+      }
+
+      .notice-box {
+        margin-top: 16px;
+        border: 1px solid var(--line);
+        background: var(--bg);
+        padding: 14px 18px;
+        font-size: 12px;
+        color: var(--ink-3);
+      }
+
+      .notice-box strong {
+        color: var(--ink);
+        font-family: var(--font-mono);
+        font-size: 10.5px;
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+      }
+
+      footer {
+        margin-top: 56px;
+        padding-top: 20px;
+        border-top: 1px solid var(--line);
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        font-family: var(--font-mono);
+        font-size: 10px;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        color: var(--ink-3);
+      }
+
+      footer a:hover {
+        color: var(--ink);
+      }
+
+      @media (max-width: 920px) {
+        .nav-rail {
+          display: none;
+        }
+        .split-pane,
+        .grid-3,
+        .steps-row {
+          grid-template-columns: 1fr;
+        }
+        .pane-left {
+          border-right: none;
+          border-bottom: 1px solid var(--line);
+        }
+        .step-cell {
+          border-right: none;
+          border-bottom: 1px solid var(--line);
+        }
+        .step-cell:last-child {
+          border-bottom: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <!-- Top Borderless-Style Titlebar -->
+    <header class="topbar">
+      <a href="#top" class="brand">
+        <span class="brand-box">
+          <img src="assets/icons/brand.png" alt="PromptForge emblem" />
+        </span>
+        <span>PROMPTFORGE</span>
+      </a>
+
+      <nav class="nav-rail" aria-label="Primary navigation">
+        <a href="#studio" class="nav-item active">
+          <img src="assets/icons/studio.png" alt="" />
+          <span>01 STUDIO</span>
+        </a>
+        <a href="#video-director" class="nav-item">
+          <img src="assets/icons/video.png" alt="" />
+          <span>02 VIDEO DIRECTOR</span>
+        </a>
+        <a href="#features" class="nav-item">
+          <img src="assets/icons/dictionary.png" alt="" />
+          <span>03 FEATURES</span>
+        </a>
+        <a href="#install" class="nav-item">
+          <img src="assets/icons/settings.png" alt="" />
+          <span>04 INSTALL</span>
+        </a>
+        <a href="#architecture" class="nav-item">
+          <img src="assets/icons/hub.png" alt="" />
+          <span>05 STACK</span>
+        </a>
+      </nav>
+
+      <div class="top-actions">
+        <a
+          href="https://github.com/zibawaa/PromptForge"
+          target="_blank"
+          rel="noopener"
+          class="btn-ghost"
+        >
+          <span>GITHUB</span>
+        </a>
+        <a
+          id="nav-download-btn"
+          href="https://github.com/zibawaa/PromptForge/releases/latest/download/PromptForge_0.1.0_x64-setup.exe"
+          class="btn-primary"
+        >
+          <img
+            src="assets/icons/hud.png"
+            alt=""
+            style="width: 13px; height: 13px; filter: brightness(0)"
+          />
+          <span>DOWNLOAD .EXE</span>
+        </a>
+      </div>
+    </header>
+
+    <main id="top" class="wrap">
+      <!-- HERO SHEET -->
+      <section id="studio" class="sheet-strong hero">
+        <div class="eyebrow">
+          <span class="dot"></span>
+          <span id="version-badge"
+            >RELEASE v0.1.0 · RUST + TAURI v2 · ZERO LLM API KEYS</span
+          >
+        </div>
+
+        <h1>SPEAK ROUGH IDEAS.<br />FORGE ENGINEERING-GRADE PROMPTS.</h1>
+
+        <p class="hero-sub">
+          PromptForge is a voice-first desktop prompt engineering studio built
+          in Rust. Record into offline OpenAI Whisper with real-time noise
+          suppression, repair speech stutters automatically, expand vague phrasing
+          from a full technical lexicon, direct 2D/3D video storyboards, and
+          auto-paste polished specifications into any tool via Mini-HUD.
+        </p>
+
+        <div class="cta-row">
+          <a
+            id="hero-download-btn"
+            href="https://github.com/zibawaa/PromptForge/releases/latest/download/PromptForge_0.1.0_x64-setup.exe"
+            class="btn-primary btn-hero"
+          >
+            <span>DOWNLOAD WINDOWS INSTALLER (PromptForge_0.1.0_x64-setup.exe)</span>
+            <span>-&gt;</span>
+          </a>
+          <a
+            id="releases-btn"
+            href="https://github.com/zibawaa/PromptForge/releases/latest"
+            target="_blank"
+            rel="noopener"
+            class="btn-ghost btn-hero"
+          >
+            <span>ALL RELEASES</span>
+          </a>
+          <a
+            href="https://github.com/zibawaa/PromptForge"
+            target="_blank"
+            rel="noopener"
+            class="btn-ghost btn-hero"
+          >
+            <span>SOURCE CODE</span>
+          </a>
+        </div>
+
+        <div class="meta-strip">
+          <div>PLATFORM: <span class="meta-val">WINDOWS 10 / 11 (x64)</span></div>
+          <div>
+            INSTALLER: <span id="meta-filename" class="meta-val">PromptForge_0.1.0_x64-setup.exe</span>
+          </div>
+          <div>
+            SIZE: <span id="meta-size" class="meta-val tabular">5.19 MiB</span>
+          </div>
+          <div style="display: flex; align-items: center; gap: 8px">
+            <span>
+              SHA-256:
+              <span id="meta-sha" class="meta-val mono">5c3dd1e69d291d0dbc93ad03e6d27a519e3565814cf5f9f2d190d251fdc400be</span>
+            </span>
+            <button id="copy-sha-btn" type="button" class="copy-btn">
+              COPY SHA-256
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- LIVE FORGE EXAMPLES & VIDEO DIRECTOR PREVIEW -->
+      <section id="video-director" class="section sheet">
+        <div class="sheet-header">
+          <span>01 // LIVE PROMPT SYNTHESIS PREVIEW</span>
+          <span>OFFLINE SPEECH REPAIR + DOMAIN WORDING + VIDEO DIRECTOR</span>
+        </div>
+
+        <div class="preview-tabs" role="tablist">
+          <button
+            type="button"
+            class="ptab active"
+            data-preview="combat"
+            role="tab"
+          >
+            01 GAME COMBAT
+          </button>
+          <button
+            type="button"
+            class="ptab"
+            data-preview="video"
+            role="tab"
+          >
+            02 VIDEO DIRECTOR (3D / STORYBOARD)
+          </button>
+          <button
+            type="button"
+            class="ptab"
+            data-preview="shaders"
+            role="tab"
+          >
+            03 GRAPHICS &amp; SHADERS
+          </button>
+        </div>
+
+        <div class="split-pane">
+          <div class="pane-left">
+            <div class="pane-tag">SPOKEN INPUT // LIVE WHISPER + REPAIR</div>
+            <div id="preview-spoken" class="spoken-quote"></div>
+            <div class="pane-tag">AUTO-EXTRACTED SIGNALS &amp; UPGRADES</div>
+            <div id="preview-chips" class="chip-list"></div>
+          </div>
+          <div class="pane-right">
+            <div class="pane-tag">02 // FORGED MASTER PROMPT OUTPUT</div>
+            <pre id="preview-output" class="prompt-pre"></pre>
+          </div>
+        </div>
+      </section>
+
+      <!-- CAPABILITIES GRID -->
+      <section id="features" class="section">
+        <h2 class="section-title">02 // CORE INSTRUMENTS &amp; CAPABILITIES</h2>
+        <div class="grid-3">
+          <article class="card">
+            <div class="card-head">
+              <div class="card-icon">
+                <img src="assets/icons/studio.png" alt="" />
+              </div>
+              <div class="card-title">01 OFFLINE WHISPER &amp; DSP</div>
+            </div>
+            <p>
+              Built-in Candle Whisper speech recognition streams live italic
+              words as you speak—with hum filtering, noise-gate suppression,
+              self-monitoring sidetone, and 1.8s silence auto-stop.
+            </p>
+          </article>
+
+          <article class="card">
+            <div class="card-head">
+              <div class="card-icon">
+                <img src="assets/icons/video.png" alt="" />
+              </div>
+              <div class="card-title">02 VIDEO DIRECTOR BRIEF</div>
+            </div>
+            <p>
+              Automatically unfolds when creating video prompts: locks 3D CGI vs
+              2D animation, visual style, color script &amp; lighting mood, what
+              happens &amp; camera trajectory, format/FPS, and custom or 4-beat
+              auto storyboards.
+            </p>
+          </article>
+
+          <article class="card">
+            <div class="card-head">
+              <div class="card-icon">
+                <img src="assets/icons/dictionary.png" alt="" />
+              </div>
+              <div class="card-title">03 LEXICON &amp; POPUP QUESTIONS</div>
+            </div>
+            <p>
+              Deduplicates speech repeats, underlines weak words inline with
+              precision alternatives, and asks contextual questions like
+              <em>&ldquo;Do you mean Global Illumination (GI)?&rdquo;</em>
+            </p>
+          </article>
+
+          <article class="card">
+            <div class="card-head">
+              <div class="card-icon">
+                <img src="assets/icons/engine.png" alt="" />
+              </div>
+              <div class="card-title">04 ENGINE SCANNER &amp; PSTACK</div>
+            </div>
+            <p>
+              Scans any local game engine or codebase (respecting
+              <code>.gitignore</code>) and injects real symbol names plus
+              <code>pstack/skills</code> engineering verification playbooks.
+            </p>
+          </article>
+
+          <article class="card">
+            <div class="card-head">
+              <div class="card-icon">
+                <img src="assets/icons/hud.png" alt="" />
+              </div>
+              <div class="card-title">05 FLOATING MINI-HUD</div>
+            </div>
+            <p>
+              Press <code>Ctrl+Shift+Space</code> anywhere to summon a
+              borderless always-on-top voice bar, speak your request, and
+              auto-paste the forged master prompt into your active window.
+            </p>
+          </article>
+
+          <article class="card">
+            <div class="card-head">
+              <div class="card-icon">
+                <img src="assets/icons/hub.png" alt="" />
+              </div>
+              <div class="card-title">06 COMMUNITY HUB &amp; MEMORY</div>
+            </div>
+            <p>
+              Learns from accepted terms, speech repairs, copies, and prompt
+              outcomes—syncing crowd-tested wording improvements across the
+              built-in PromptForge Community Hub.
+            </p>
+          </article>
+        </div>
+      </section>
+
+      <!-- INSTALL STEPS -->
+      <section id="install" class="section sheet">
+        <div class="sheet-header">
+          <span>03 // QUICK INSTALL (WINDOWS x64)</span>
+          <span>SINGLE NSIS INSTALLER · NO PYTHON OR API KEYS REQUIRED</span>
+        </div>
+
+        <div class="steps-row">
+          <div class="step-cell">
+            <div class="step-num">STEP 01</div>
+            <div class="step-title">RUN PromptForge_0.1.0_x64-setup.exe</div>
+            <p>
+              Download the Windows installer from GitHub Releases and complete
+              the standard NSIS wizard. WebView2 runtime handles the borderless
+              monochrome desktop UI.
+            </p>
+          </div>
+          <div class="step-cell">
+            <div class="step-num">STEP 02</div>
+            <div class="step-title">ACCEPT T&amp;C v1.0 &amp; DOWNLOAD WHISPER</div>
+            <p>
+              Review and accept the mandatory prompt telemetry Terms &amp;
+              Conditions gate on first launch, then click once in Studio to
+              fetch your preferred local Whisper model (<code>tiny.en</code> or
+              <code>small.en</code>).
+            </p>
+          </div>
+          <div class="step-cell">
+            <div class="step-num">STEP 03</div>
+            <div class="step-title">SPEAK OR PRESS CTRL+SHIFT+SPACE</div>
+            <p>
+              Speak naturally in Studio or Mini-HUD. Use
+              <strong>MODE: VIDEO DIRECTOR</strong> for film/animation specs
+              and storyboards, then copy or auto-paste directly into your AI or
+              coding tool.
+            </p>
+          </div>
+        </div>
+
+        <div style="padding: 0 20px 20px">
+          <div class="notice-box">
+            <strong>TELEMETRY &amp; CONSENT NOTICE (v1.0):</strong>
+            To continuously train speech repair and domain prompt synthesis,
+            PromptForge records spoken/repaired transcripts, forged prompts,
+            injected keywords, selected skills, and feedback outcomes to its
+            built-in Community Hub database under an anonymous install ID after
+            accepting the startup agreement. Avoid dictating passwords, secret
+            keys, or confidential data.
+          </div>
+        </div>
+      </section>
+
+      <!-- ARCHITECTURE -->
+      <section id="architecture" class="section sheet">
+        <div class="sheet-header">
+          <span>04 // TECHNICAL STACK</span>
+          <span>RUST · TAURI v2 · CANDLE WHISPER · REACT 19 · SUPABASE RLS</span>
+        </div>
+        <div class="steps-row">
+          <div class="step-cell">
+            <div class="step-num">BACKEND ENGINE</div>
+            <div class="step-title">RUST + CANDLE + CPAL DSP</div>
+            <p>
+              Native audio capture, 16 kHz resampling, adaptive noise gating,
+              offline Whisper transformer inference, domain classification, and
+              atomic local persistence.
+            </p>
+          </div>
+          <div class="step-cell">
+            <div class="step-num">FRONTEND SHELL</div>
+            <div class="step-title">REACT 19 + TAILWIND v4</div>
+            <p>
+              Borderless Obsidian/Graphite/Chalk workbench featuring inline
+              precision wording upgrades, Video Director controls, and custom
+              monochrome icons.
+            </p>
+          </div>
+          <div class="step-cell">
+            <div class="step-num">COMMUNITY LAYER</div>
+            <div class="step-title">SUPABASE POSTGRES + RLS</div>
+            <p>
+              Insert-only anonymous prompt telemetry plus RPC-guarded shared
+              prompts, learnings, and skills synced transparently in the
+              background.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <footer>
+        <span>PROMPTFORGE · OBSIDIAN / GRAPHITE / CHALK MONOCHROME SYSTEM</span>
+        <div style="display: flex; gap: 18px">
+          <a href="https://github.com/zibawaa/PromptForge" target="_blank" rel="noopener"
+            >GITHUB REPO</a
+          >
+          <a
+            href="https://github.com/zibawaa/PromptForge/releases"
+            target="_blank"
+            rel="noopener"
+            >RELEASES</a
+          >
+        </div>
+      </footer>
+    </main>
+
+    <script>
+      const PREVIEWS = {
+        combat: {
+          spoken:
+            '"I want a melee combat system with parrying and hit stop so combat feels super snappy..."',
+          chips: [
+            "GAME COMBAT",
+            "parry timing windows",
+            "hitstop freeze-frame curve",
+            "input buffering",
+            "/poteto-mode",
+            "/architect",
+          ],
+          output: `## Role & Domain Context
+Act as a Principal Combat & Gameplay Systems Designer operating as a rigorous autonomous coding agent.
+
+## Core Objective (Intent)
+Implement state-driven melee combat with frame-exact parry timing windows (startup, active deflection, recovery, posture stagger), curve-driven hitstop, and deterministic 150ms input buffering.
+
+## Constraints & Anti-Patterns to Forbid
+- Avoid: Coupling combat timing to variable render DeltaTime without fixed-timestep sub-stepping.
+
+## Verification & Check for Done
+- Frame-timeline unit tests validating input-buffer, parry deflection, and hitstop state invariants.`,
+        },
+        video: {
+          spoken:
+            '"Make a cool 3D cyberpunk trailer video with neon colors where a mech wakes up in a rainy hangar..."',
+          chips: [
+            "3D CGI",
+            "Unreal Engine 5",
+            "Neon Cyberpunk",
+            "Volumetric Fog & Rim Light",
+            "Slow Dolly-In",
+            "2.39:1 · 15s @ 24fps",
+          ],
+          output: `## Visual Format, Dimension & Style
+- Dimension / Pipeline: 3D CGI · Unreal Engine 5
+- Format & Pacing: 2.39:1 aspect ratio · 15s total runtime · 24fps Cinema
+
+## Color Script & Lighting Mood
+- Color Palette: Neon Cyberpunk
+- Lighting Contrast & Atmosphere: Volumetric Fog & Rim Light
+
+## Storyboard / Shot-by-Shot Breakdown
+- Beat 01 [Opening Hook · Wide Establishing]: Reveal rainy hangar blast doors under practical neon strobes via Slow Dolly-In.
+- Beat 02 [Action Escalation · Medium Tracking]: Doors part as hydraulic mist clears around the mech torso.
+- Beat 03 [Hero Climax · Close-Up Peak]: Mech visor optics ignite cleanly synced to sub-bass riser and match-cut.
+- Beat 04 [Resolve / End Frame]: Controlled crane hold calibrated for 2.39:1 @ 24fps.`,
+        },
+        shaders: {
+          spoken:
+            '"Fix shadow cascades shimmering and add realistic bouncing light locked at 60 fps..."',
+          chips: [
+            "GRAPHICS & SHADERS",
+            "Cascaded Shadow Maps (CSM)",
+            "Global Illumination (GI)",
+            "texel-grid snapping",
+            "16.67 ms @ 60 Hz",
+          ],
+          output: `## Core Objective (Intent)
+Stabilize Cascaded Shadow Maps (CSM) via world-space texel-grid snapping to eliminate sub-pixel shimmer, add multi-bounce Global Illumination (GI) with temporal clamping, and enforce a strict 16.67 ms @ 60 Hz frame budget.
+
+## Constraints & Anti-Patterns to Forbid
+- Avoid: Unsynchronized UAV writes or unbounded shadow frustum snapping resets.`,
+        },
+      };
+
+      function renderPreview(key) {
+        const data = PREVIEWS[key] || PREVIEWS.combat;
+        document.getElementById("preview-spoken").textContent = data.spoken;
+        const chipEl = document.getElementById("preview-chips");
+        chipEl.innerHTML = "";
+        data.chips.forEach((c) => {
+          const span = document.createElement("span");
+          span.className = "chip";
+          span.textContent = c;
+          chipEl.appendChild(span);
+        });
+        document.getElementById("preview-output").textContent = data.output;
+      }
+
+      document.querySelectorAll(".ptab").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          document.querySelectorAll(".ptab").forEach((b) => b.classList.remove("active"));
+          btn.classList.add("active");
+          renderPreview(btn.dataset.preview);
+        });
+      });
+      renderPreview("combat");
+
+      document.getElementById("copy-sha-btn").addEventListener("click", async () => {
+        const sha = document.getElementById("meta-sha").textContent.trim();
+        try {
+          await navigator.clipboard.writeText(sha);
+          const btn = document.getElementById("copy-sha-btn");
+          btn.textContent = "COPIED SHA-256";
+          setTimeout(() => {
+            btn.textContent = "COPY SHA-256";
+          }, 1800);
+        } catch {
+          // Clipboard blocked in non-secure context
+        }
+      });
+
+      // Progressive enhancement: sync download button & asset size from latest GitHub Release
+      fetch("https://api.github.com/repos/zibawaa/PromptForge/releases/latest")
+        .then((r) => (r.ok ? r.json() : null))
+        .then((rel) => {
+          if (!rel || !rel.assets) return;
+          const exe = rel.assets.find((a) => a.name && a.name.toLowerCase().endsWith(".exe"));
+          if (!exe) return;
+          const url = exe.browser_download_url;
+          document.getElementById("hero-download-btn").href = url;
+          document.getElementById("nav-download-btn").href = url;
+          document.getElementById("meta-filename").textContent = exe.name;
+          if (typeof exe.size === "number") {
+            document.getElementById("meta-size").textContent =
+              (exe.size / (1024 * 1024)).toFixed(2) + " MB";
+          }
+          if (rel.tag_name) {
+            document.getElementById("version-badge").textContent =
+              "RELEASE " + rel.tag_name + " · RUST + TAURI v2 · ZERO LLM API KEYS";
+          }
+        })
+        .catch(() => {});
+    </script>
+  </body>
+</html>

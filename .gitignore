@@ -1,0 +1,24 @@
+# Dependencies & Frontend build output
+node_modules/
+dist/
+dist-ssr/
+*.local
+
+# Rust / Tauri build artifacts
+src-tauri/target/
+*.pdb
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# OS / Editor / Scratch
+.DS_Store
+Thumbs.db
+*.log
+*.swp
+*.swo
+.vscode/*
+!.vscode/extensions.json
+.idea/

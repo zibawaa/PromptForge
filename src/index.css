@@ -1,0 +1,77 @@
+@import "tailwindcss";
+@source not "../dist";
+@source not "../src-tauri";
+
+:root {
+  --bg: #0a0a0a;
+  --surface: #161616;
+  --ink: #ebebeb;
+  --ink-2: rgba(235, 235, 235, 0.62);
+  --ink-3: rgba(235, 235, 235, 0.38);
+  --line: rgba(235, 235, 235, 0.1);
+  --line-strong: rgba(235, 235, 235, 0.24);
+  --font-sans: "IBM Plex Sans", "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "IBM Plex Mono", "Cascadia Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    background-color: var(--bg);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    letter-spacing: -0.005em;
+  }
+
+  code,
+  pre,
+  kbd,
+  .font-mono {
+    font-family: var(--font-mono);
+  }
+
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: var(--bg);
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: rgba(235, 235, 235, 0.18);
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: rgba(235, 235, 235, 0.34);
+  }
+
+  input[type="range"] {
+    -webkit-appearance: none;
+    appearance: none;
+    background: rgba(235, 235, 235, 0.16);
+    height: 2px;
+    cursor: pointer;
+  }
+
+  input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 10px;
+    height: 10px;
+    background: var(--ink);
+    border-radius: 0px;
+    border: none;
+  }
+
+  input[type="checkbox"] {
+    accent-color: #ebebeb;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
