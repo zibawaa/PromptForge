@@ -278,20 +278,19 @@ revoke all on table public.community_bandit_stats from public, anon, authenticat
 revoke all on table public.prompt_telemetry from public, anon, authenticated;
 
 grant usage on schema public to anon, authenticated;
-grant select on table public.community_prompts to anon, authenticated;
 grant select on table public.community_learnings to anon, authenticated;
 grant select on table public.community_skills to anon, authenticated;
 grant select on table public.community_bandit_stats to anon, authenticated;
 
 grant select, insert, update, delete on all tables in schema public to service_role;
 
--- Drop old permissive write policies
+-- Drop old permissive write & public-read policies (user prompts stay strictly private)
 drop policy if exists "Anon publish community_prompts" on public.community_prompts;
 drop policy if exists "Public read community_prompts" on public.community_prompts;
-create policy "Public read community_prompts"
+create policy "Private write-only community_prompts"
   on public.community_prompts for select
   to anon, authenticated
-  using (moderation_status = 'approved');
+  using (false);
 
 drop policy if exists "Anon insert community_learnings" on public.community_learnings;
 drop policy if exists "Public read community_learnings" on public.community_learnings;

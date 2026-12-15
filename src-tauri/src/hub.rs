@@ -99,6 +99,7 @@ fn resolve_client_install_id() -> String {
     }
 }
 
+#[cfg(test)]
 pub fn sanitize_postgrest_filter_query(raw: &str) -> String {
     let cleaned: String = raw
         .chars()
@@ -143,13 +144,6 @@ fn sanitize_metadata_vec(items: &[String], max_items: usize, max_item_len: usize
         .collect()
 }
 
-fn sanitize_postgrest_domain_filter(raw: &str) -> String {
-    sanitize_metadata_field(raw, 64)
-        .chars()
-        .filter(|c| !matches!(c, '*' | '%' | '\\' | ';'))
-        .collect()
-}
-
 async fn post_hub_ingest<T: Serialize + ?Sized>(
     client: &Client,
     base: &str,
@@ -171,32 +165,12 @@ pub async fn test_hub_connection(url: &str, anon_key: &str) -> Result<HubStatus,
             reachable: false,
             prompt_count: 0,
             learning_count: 0,
-            message: "Built-in PromptForge Community Hub is not configured in this build."
+            message: "Private adaptive learning sync is not configured in this build."
                 .to_string(),
         });
     };
 
     let client = build_client()?;
-    let prompts_url = format!("{base}/rest/v1/community_prompts?select=id&limit=1");
-    let resp_p = attach_auth_headers(client.get(&prompts_url), &key)
-        .header("Prefer", "count=exact")
-        .send()
-        .await
-        .map_err(|e| format!("Failed reaching Supabase Hub: {e}"))?;
-
-    if !resp_p.status().is_success() {
-        let status = resp_p.status();
-        let body = resp_p.text().await.unwrap_or_default();
-        return Ok(HubStatus {
-            configured: true,
-            reachable: false,
-            prompt_count: 0,
-            learning_count: 0,
-            message: format_supabase_error(status, &body),
-        });
-    }
-    let prompt_count = parse_content_range_count(resp_p.headers().get("content-range"));
-
     let learn_url = format!("{base}/rest/v1/community_learnings?select=id&limit=1");
     let resp_l = attach_auth_headers(client.get(&learn_url), &key)
         .header("Prefer", "count=exact")
@@ -210,7 +184,7 @@ pub async fn test_hub_connection(url: &str, anon_key: &str) -> Result<HubStatus,
         return Ok(HubStatus {
             configured: true,
             reachable: false,
-            prompt_count,
+            prompt_count: 0,
             learning_count: 0,
             message: format_supabase_error(status, &body),
         });
@@ -220,54 +194,12 @@ pub async fn test_hub_connection(url: &str, anon_key: &str) -> Result<HubStatus,
     Ok(HubStatus {
         configured: true,
         reachable: true,
-        prompt_count,
+        prompt_count: 0,
         learning_count,
         message: format!(
-            "Connected to Supabase Hub ({prompt_count} shared prompts · {learning_count} shared learnings)."
+            "Private learning sync online ({learning_count} verified anonymized rules)."
         ),
     })
-}
-
-pub async fn fetch_community_prompts(
-    url: &str,
-    anon_key: &str,
-    domain: Option<&str>,
-    query: Option<&str>,
-    limit: usize,
-) -> Result<Vec<HubPrompt>, String> {
-    let (base, key) = resolve_hub_config(url, anon_key)?;
-    let client = build_client()?;
-    let max_rows = limit.clamp(1, 60);
-
-    let mut endpoint = format!(
-        "{base}/rest/v1/community_prompts?select=*&order=upvotes.desc,copies.desc,created_at.desc&limit={max_rows}"
-    );
-    if let Some(d) = domain
-        .map(sanitize_postgrest_domain_filter)
-        .filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("ALL"))
-    {
-        endpoint.push_str(&format!("&domain=ilike.{}", urlencoding::encode(&d)));
-    }
-    if let Some(q) = query.map(sanitize_postgrest_filter_query).filter(|s| !s.is_empty()) {
-        let raw_pat = format!("*{q}*");
-        let pat = urlencoding::encode(&raw_pat);
-        endpoint.push_str(&format!("&or=(title.ilike.{pat},master_prompt.ilike.{pat})"));
-    }
-
-    let resp = attach_auth_headers(client.get(&endpoint), &key)
-        .send()
-        .await
-        .map_err(|e| format!("Failed fetching community prompts: {e}"))?;
-
-    if !resp.status().is_success() {
-        let status = resp.status();
-        let body = resp.text().await.unwrap_or_default();
-        return Err(format_supabase_error(status, &body));
-    }
-
-    resp.json::<Vec<HubPrompt>>()
-        .await
-        .map_err(|e| format!("Failed parsing community prompts JSON: {e}"))
 }
 
 #[derive(Serialize)]
@@ -290,11 +222,6 @@ struct IngestPublishPayload<'a> {
 #[derive(Deserialize)]
 struct IngestPromptResponse {
     prompt: HubPrompt,
-}
-
-#[derive(Deserialize)]
-struct IngestCountResponse {
-    count: u32,
 }
 
 pub async fn publish_prompt(
@@ -371,65 +298,6 @@ pub async fn publish_prompt(
         .map_err(|e| format!("Failed decoding published prompt response: {e}"))?;
 
     Ok(parsed.prompt)
-}
-
-#[derive(Serialize)]
-struct IngestVotePayload<'a> {
-    action: &'static str,
-    client_install_id: &'a str,
-    prompt_id: &'a str,
-}
-
-pub async fn upvote_prompt(url: &str, anon_key: &str, prompt_id: &str) -> Result<u32, String> {
-    let (base, key) = resolve_hub_config(url, anon_key)?;
-    let client = build_client()?;
-    let install_id = resolve_client_install_id();
-    let resp = post_hub_ingest(
-        &client,
-        &base,
-        &key,
-        &IngestVotePayload {
-            action: "upvote_prompt",
-            client_install_id: &install_id,
-            prompt_id,
-        },
-    )
-    .await?;
-
-    if !resp.status().is_success() {
-        let status = resp.status();
-        let body = resp.text().await.unwrap_or_default();
-        return Err(format_supabase_error(status, &body));
-    }
-    Ok(resp
-        .json::<IngestCountResponse>()
-        .await
-        .map(|r| r.count)
-        .unwrap_or(0))
-}
-
-pub async fn record_hub_copy(url: &str, anon_key: &str, prompt_id: &str) -> Result<(), String> {
-    let (base, key) = resolve_hub_config(url, anon_key)?;
-    let client = build_client()?;
-    let install_id = resolve_client_install_id();
-    let resp = post_hub_ingest(
-        &client,
-        &base,
-        &key,
-        &IngestVotePayload {
-            action: "record_copy",
-            client_install_id: &install_id,
-            prompt_id,
-        },
-    )
-    .await?;
-
-    if !resp.status().is_success() {
-        let status = resp.status();
-        let body = resp.text().await.unwrap_or_default();
-        return Err(format_supabase_error(status, &body));
-    }
-    Ok(())
 }
 
 #[derive(Deserialize)]

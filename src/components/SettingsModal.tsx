@@ -1,10 +1,13 @@
-import React, { useEffect, useState } from "react";
-import { Check, Download, Loader2, Save, X } from "lucide-react";
+import React, { useCallback, useEffect, useState } from "react";
+import { Check, Download, Loader2, Plus, RefreshCw, Save, Trash2, Upload, X } from "lucide-react";
 
-import { api } from "../api";
+import { api, copyToClipboard } from "../api";
 import type {
   AppSettings,
   HardwareAccelStatus,
+  HubStatus,
+  HubSyncSummary,
+  MemoryStore,
   WhisperDownloadProgress,
   WhisperModelStatus,
 } from "../types";
@@ -41,9 +44,106 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     msg: string;
   } | null>(null);
 
+  // Local Adaptive Memory & Private Sync state (no public prompt gallery)
+  const [memory, setMemory] = useState<MemoryStore | null>(null);
+  const [hubStatus, setHubStatus] = useState<HubStatus | null>(null);
+  const [syncingMemory, setSyncingMemory] = useState(false);
+  const [teachType, setTeachType] = useState("speech_repair");
+  const [teachTrigger, setTeachTrigger] = useState("");
+  const [teachReplacement, setTeachReplacement] = useState("");
+  const [teachDomain, setTeachDomain] = useState("general");
+  const [importOpen, setImportOpen] = useState(false);
+  const [importJsonText, setImportJsonText] = useState("");
+  const [memNote, setMemNote] = useState<string | null>(null);
+
+  const loadMemoryAndStatus = useCallback(async () => {
+    try {
+      const m = await api.getMemorySnapshot();
+      setMemory(m);
+    } catch {
+      // Ignore
+    }
+    try {
+      const st = await api.testHubConnection();
+      setHubStatus(st);
+    } catch {
+      // Ignore
+    }
+  }, []);
+
   useEffect(() => {
     api.getHardwareAccelStatus().then(setHwStatus).catch(() => {});
-  }, []);
+    void loadMemoryAndStatus();
+  }, [loadMemoryAndStatus]);
+
+  const handleTeachRule = async () => {
+    setMemNote(null);
+    if (!teachTrigger.trim() || !teachReplacement.trim()) return;
+    try {
+      const updated = await api.teachMemoryRule(
+        teachType,
+        teachTrigger,
+        teachReplacement,
+        teachDomain
+      );
+      setMemory(updated);
+      setTeachTrigger("");
+      setTeachReplacement("");
+      setMemNote("Learned rule saved locally.");
+    } catch (err) {
+      setMemNote(`! ${String(err)}`);
+    }
+  };
+
+  const handleDeleteRule = async (trigger: string, replacement: string) => {
+    try {
+      const updated = await api.deleteMemoryRule(trigger, replacement);
+      setMemory(updated);
+    } catch (err) {
+      setMemNote(`! ${String(err)}`);
+    }
+  };
+
+  const handleExportMemory = async () => {
+    const json = await api.exportMemoryJson();
+    await copyToClipboard(json);
+    setMemNote("Exported full learned Memory JSON to clipboard.");
+  };
+
+  const handleImportMemory = async () => {
+    if (!importJsonText.trim()) return;
+    try {
+      const updated = await api.importMemoryJson(importJsonText);
+      setMemory(updated);
+      setImportJsonText("");
+      setImportOpen(false);
+      setMemNote("Merged imported Memory rules into local store.");
+    } catch (err) {
+      setMemNote(`! ${String(err)}`);
+    }
+  };
+
+  const handleResetMemory = async () => {
+    const fresh = await api.resetMemory();
+    setMemory(fresh);
+    setMemNote("Local memory reset to clean slate.");
+  };
+
+  const handleSyncLearnings = async () => {
+    setSyncingMemory(true);
+    setMemNote(null);
+    try {
+      const summary: HubSyncSummary = await api.syncHubLearnings();
+      setMemNote(
+        `Private sync complete · Pulled ${summary.pulled_learnings} anonymized rules · Contributed ${summary.pushed_learnings} rules (${summary.total_local_rules} active).`
+      );
+      await loadMemoryAndStatus();
+    } catch (err) {
+      setMemNote(`! ${String(err)}`);
+    } finally {
+      setSyncingMemory(false);
+    }
+  };
 
   useEffect(() => {
     api
@@ -457,6 +557,232 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             />
           </label>
         </div>
+      </div>
+
+      {/* Section 4: Local Adaptive Memory & Private Learning Sync */}
+      <div className="space-y-4 border border-[var(--line)] bg-[#0A0A0A] p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="font-mono text-[10px] tracking-[0.14em] text-[var(--ink-2)] uppercase">
+              4. LOCAL ADAPTIVE MEMORY &amp; PRIVATE LEARNING SYNC
+            </h3>
+            <p className="mt-1 text-[11px] text-[var(--ink-3)]">
+              Your prompts are private and never shared publicly with other users.
+              PromptForge syncs only aggregated anonymized repair rules and bandit priors.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="border border-[var(--line)] bg-[#161616] px-2.5 py-1 font-mono text-[10px] text-[var(--ink-2)] uppercase">
+              {hubStatus?.reachable
+                ? `SYNC READY · ${hubStatus.learning_count} RULES`
+                : "LOCAL MEMORY ONLY"}
+            </span>
+            <button
+              type="button"
+              disabled={syncingMemory}
+              onClick={() => void handleSyncLearnings()}
+              className="inline-flex items-center gap-1.5 bg-[#EBEBEB] px-3 py-1 font-mono text-[10px] font-medium tracking-[0.08em] text-[#0A0A0A] uppercase hover:bg-white disabled:opacity-45"
+            >
+              <RefreshCw className={`h-3 w-3 ${syncingMemory ? "animate-spin" : ""}`} />
+              <span>{syncingMemory ? "SYNCING..." : "SYNC ANONYMIZED LEARNINGS"}</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="border border-[var(--line)] bg-[#161616] px-3.5 py-2.5 font-mono text-[10px] text-[var(--ink-2)] uppercase">
+          PRIVATE TELEMETRY ACTIVE · T&amp;C v{settings.terms_accepted_version || "1.0"} ACCEPTED
+          {settings.client_install_id
+            ? ` · INSTALL ID ${settings.client_install_id.slice(0, 8)}`
+            : ""}
+        </div>
+
+        {memNote && (
+          <div className="border border-[var(--line-strong)] bg-[#161616] px-3.5 py-2 font-mono text-xs text-[#EBEBEB]">
+            {memNote.startsWith("! ") ? memNote : `✓ ${memNote}`}
+          </div>
+        )}
+
+        {memory && (
+          <div className="space-y-3">
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {[
+                ["TOTAL FORGES", memory.total_forges],
+                ["POSITIVE OUTCOMES", memory.total_positive_feedback],
+                ["COPIED PROMPTS", memory.total_copies],
+                ["LEARNED RULES", memory.phrase_pairs.length],
+              ].map(([lbl, val]) => (
+                <div
+                  key={String(lbl)}
+                  className="border border-[var(--line)] bg-[#161616] p-3"
+                >
+                  <div className="font-mono text-[9.5px] tracking-[0.12em] text-[var(--ink-3)] uppercase">
+                    {lbl}
+                  </div>
+                  <div className="mt-1 font-mono text-lg font-medium tabular-nums text-[#EBEBEB]">
+                    {val}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="space-y-2.5 border border-[var(--line)] bg-[#161616] p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-mono text-[10px] tracking-[0.12em] text-[#EBEBEB] uppercase">
+                  TEACH PROMPTFORGE DIRECTLY (LOCAL MEMORY)
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => void handleExportMemory()}
+                    className="inline-flex items-center gap-1 border border-[var(--line)] bg-[#0A0A0A] px-2 py-1 font-mono text-[10px] text-[var(--ink-2)] uppercase hover:border-[var(--line-strong)] hover:text-[#EBEBEB]"
+                  >
+                    <Download className="h-3 w-3" />
+                    <span>EXPORT JSON</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setImportOpen((v) => !v)}
+                    className="inline-flex items-center gap-1 border border-[var(--line)] bg-[#0A0A0A] px-2 py-1 font-mono text-[10px] text-[var(--ink-2)] uppercase hover:border-[var(--line-strong)] hover:text-[#EBEBEB]"
+                  >
+                    <Upload className="h-3 w-3" />
+                    <span>IMPORT JSON</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleResetMemory()}
+                    className="border border-[var(--line)] bg-[#0A0A0A] px-2 py-1 font-mono text-[10px] text-[var(--ink-3)] uppercase hover:border-[#EBEBEB] hover:text-[#EBEBEB]"
+                  >
+                    RESET
+                  </button>
+                </div>
+              </div>
+
+              {importOpen && (
+                <div className="space-y-2 border border-[var(--line-strong)] bg-[#0A0A0A] p-2.5">
+                  <textarea
+                    rows={3}
+                    value={importJsonText}
+                    onChange={(e) => setImportJsonText(e.target.value)}
+                    placeholder="Paste exported memory JSON here to merge learned rules..."
+                    className="w-full border border-[var(--line)] bg-[#161616] p-2 font-mono text-xs text-[#EBEBEB] outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void handleImportMemory()}
+                    className="bg-[#EBEBEB] px-3 py-1 font-mono text-[10px] font-medium text-[#0A0A0A] uppercase"
+                  >
+                    MERGE INTO MEMORY
+                  </button>
+                </div>
+              )}
+
+              <div className="grid gap-2 sm:grid-cols-12">
+                <select
+                  value={teachType}
+                  onChange={(e) => setTeachType(e.target.value)}
+                  className="border border-[var(--line)] bg-[#0A0A0A] px-2 py-1.5 font-mono text-xs text-[#EBEBEB] outline-none sm:col-span-3"
+                >
+                  <option value="speech_repair">Speech Repair</option>
+                  <option value="wording_upgrade">Wording Upgrade</option>
+                  <option value="precision_pick">Precision Preference</option>
+                  <option value="technique">Domain Technique</option>
+                </select>
+                <input
+                  type="text"
+                  value={teachTrigger}
+                  onChange={(e) => setTeachTrigger(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      void handleTeachRule();
+                    }
+                  }}
+                  placeholder="When I say (e.g. 'lumengi')"
+                  className="border border-[var(--line)] bg-[#0A0A0A] px-2.5 py-1.5 font-mono text-xs text-[#EBEBEB] placeholder-[var(--ink-3)] outline-none sm:col-span-3"
+                />
+                <input
+                  type="text"
+                  value={teachReplacement}
+                  onChange={(e) => setTeachReplacement(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      void handleTeachRule();
+                    }
+                  }}
+                  placeholder="Learn replacement / injected term..."
+                  className="border border-[var(--line)] bg-[#0A0A0A] px-2.5 py-1.5 font-mono text-xs text-[#EBEBEB] placeholder-[var(--ink-3)] outline-none sm:col-span-4"
+                />
+                <button
+                  type="button"
+                  onClick={() => void handleTeachRule()}
+                  className="inline-flex items-center justify-center gap-1 bg-[#EBEBEB] px-3 py-1.5 font-mono text-[10px] font-medium text-[#0A0A0A] uppercase hover:bg-white sm:col-span-2"
+                >
+                  <Plus className="h-3 w-3" />
+                  <span>TEACH</span>
+                </button>
+              </div>
+              <input
+                type="text"
+                value={teachDomain}
+                onChange={(e) => setTeachDomain(e.target.value)}
+                placeholder="Domain id (e.g. graphics_shaders, game_combat, engine_systems, general)"
+                className="w-full border border-[var(--line)] bg-[#0A0A0A] px-2.5 py-1.5 font-mono text-[11px] text-[var(--ink-2)] placeholder-[var(--ink-3)] outline-none"
+              />
+            </div>
+
+            {memory.phrase_pairs.length > 0 && (
+              <div className="max-h-52 divide-y divide-[var(--line)] overflow-y-auto border border-[var(--line)] bg-[#161616]">
+                {memory.phrase_pairs.map((p, idx) => (
+                  <div
+                    key={`${p.pattern_type}-${p.trigger}-${idx}`}
+                    className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs"
+                  >
+                    <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
+                      <span className="border border-[var(--line)] px-1.5 py-0.5 text-[9px] uppercase text-[var(--ink-3)]">
+                        {p.source} · {p.pattern_type}
+                      </span>
+                      <span className="text-[var(--ink-3)] line-through">
+                        &ldquo;{p.trigger}&rdquo;
+                      </span>
+                      <span className="text-[#EBEBEB]">→ {p.replacement}</span>
+                    </div>
+                    <div className="flex items-center gap-2 font-mono text-[10px]">
+                      <span className="tabular-nums text-[var(--ink-3)]">
+                        {p.uses}x
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => void handleDeleteRule(p.trigger, p.replacement)}
+                        className="p-1 text-[var(--ink-3)] hover:text-[#EBEBEB]"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {memory.term_weights.length > 0 && (
+              <div className="border border-[var(--line)] bg-[#161616] p-3">
+                <div className="mb-2 font-mono text-[9.5px] tracking-[0.12em] text-[var(--ink-3)] uppercase">
+                  RANKED TERM MEMORY ({memory.term_weights.length})
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {memory.term_weights.slice(0, 24).map((t) => (
+                    <span
+                      key={t.term}
+                      className="border border-[var(--line)] bg-[#0A0A0A] px-2 py-0.5 font-mono text-[10px] tabular-nums text-[#EBEBEB]"
+                    >
+                      {t.term} · +{t.accepted + t.positive_outcomes + t.copies} / -{t.dismissed}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {statusNote && (

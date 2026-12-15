@@ -4,7 +4,6 @@ import { Trash2, ArrowRight, Loader2 } from "lucide-react";
 import { api } from "./api";
 import { DictionaryView } from "./components/DictionaryView";
 import { EngineScannerView } from "./components/EngineScannerView";
-import { HubMemoryView } from "./components/HubMemoryView";
 import { MicRecorder } from "./components/MicRecorder";
 import { PrecisionEditor } from "./components/PrecisionEditor";
 import { PromptOutput } from "./components/PromptOutput";
@@ -31,7 +30,6 @@ import type {
   EngineProfile,
   GameBrief,
   WebBrief,
-  HubPrompt,
   PipelineProgress,
   PrecisionReport,
   PrecisionSpan,
@@ -1059,68 +1057,6 @@ export function App() {
     setTranscript(next);
   };
 
-  const handlePublishCurrentToHub = async () => {
-    if (!result) return;
-    setErrorMsg(null);
-    const baseTitle = (
-      result.cleaned_transcript ||
-      result.raw_transcript ||
-      result.intent.detected_domain
-    )
-      .replace(/\s+/g, " ")
-      .trim()
-      .slice(0, 76);
-    try {
-      await api.publishToHub({
-        title: baseTitle.length >= 3 ? baseTitle : `${result.intent.detected_domain} Spec`,
-        domain: result.intent.detected_domain,
-        sub_domain: result.intent.sub_domain,
-        complexity: result.intent.inferred_complexity,
-        target_mode: targetMode,
-        master_prompt: result.master_prompt,
-        tags: result.injected_keywords.slice(0, 8),
-        techniques: result.research?.techniques?.slice(0, 6) ?? [],
-        skills_used: result.matched_skills,
-        specificity_score: precisionReport?.specificity_score ?? 80,
-        author_handle: settings.hub_author_handle || "anonymous",
-      });
-    } catch (err) {
-      setErrorMsg(String(err));
-      throw err;
-    }
-  };
-
-  const handleOpenHubPromptInStudio = (p: HubPrompt) => {
-    setTranscript(p.tags.length > 0 ? `${p.title} (${p.tags.join(", ")})` : p.title);
-    setResult({
-      id: p.id,
-      created_at: p.created_at,
-      raw_transcript: p.title,
-      cleaned_transcript: p.title,
-      intent: {
-        detected_domain: p.domain,
-        sub_domain: p.sub_domain,
-        inferred_complexity: p.complexity,
-        complexity_rationale: `Imported from Community Hub (@${p.author_handle || "anonymous"}).`,
-        implicit_requirements: [],
-        assumptions: [],
-        suggested_queries: [],
-        recommended_skills: p.skills_used,
-        target_ai_type: p.target_mode,
-      },
-      research: null,
-      matched_skills: p.skills_used,
-      engine_keywords_used: [],
-      injected_keywords: p.tags,
-      wording_upgrades: [],
-      dictionary_matches: [],
-      master_prompt: p.master_prompt,
-      poteto_wrapped_prompt: `/poteto-mode ${p.master_prompt}`,
-      upgrade_summary: [`Imported from Community Hub (@${p.author_handle || "anonymous"}).`],
-    });
-    setNav("studio");
-  };
-
   const handleApplyRecipe = (recipe: StudioRecipe) => {
     setActiveRecipeId(recipe.id);
     if (recipe.engine_profile_id) {
@@ -1715,7 +1651,6 @@ export function App() {
                       result.injected_keywords
                     );
                   }}
-                  onPublishToHub={handlePublishCurrentToHub}
                 />
               )}
             </div>
@@ -1752,14 +1687,6 @@ export function App() {
               pstackRepo={settings.pstack_repo}
               pstackPath={settings.pstack_path}
               onSyncSkills={handleSyncSkills}
-            />
-          )}
-
-          {nav === "hub" && (
-            <HubMemoryView
-              settings={settings}
-              onSaveSettings={handleSaveSettings}
-              onOpenPromptInStudio={handleOpenHubPromptInStudio}
             />
           )}
 

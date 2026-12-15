@@ -6,7 +6,6 @@ import brandIcon from "../assets/icons/brand.png";
 import dictionaryIcon from "../assets/icons/dictionary.png";
 import engineIcon from "../assets/icons/engine.png";
 import historyIcon from "../assets/icons/history.png";
-import hubIcon from "../assets/icons/hub.png";
 import hudIcon from "../assets/icons/hud.png";
 import settingsIcon from "../assets/icons/settings.png";
 import skillsIcon from "../assets/icons/skills.png";
@@ -17,7 +16,6 @@ export type NavSection =
   | "dictionary"
   | "scanner"
   | "skills"
-  | "hub"
   | "history"
   | "settings";
 
@@ -34,7 +32,6 @@ const NAV_ITEMS: { id: NavSection; label: string; icon: string }[] = [
   { id: "dictionary", label: "DICTIONARY", icon: dictionaryIcon },
   { id: "scanner", label: "ENGINE", icon: engineIcon },
   { id: "skills", label: "SKILLS", icon: skillsIcon },
-  { id: "hub", label: "HUB", icon: hubIcon },
   { id: "history", label: "HISTORY", icon: historyIcon },
   { id: "settings", label: "SETTINGS", icon: settingsIcon },
 ];

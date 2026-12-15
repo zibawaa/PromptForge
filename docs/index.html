@@ -688,7 +688,7 @@
         </a>
         <a
           id="nav-download-btn"
-          href="https://github.com/zibawaa/PromptForge/releases/latest/download/PromptForge_0.1.0_x64-setup.exe"
+          href="https://github.com/zibawaa/PromptForge/releases/latest"
           class="btn-primary"
         >
           <img
@@ -696,7 +696,7 @@
             alt=""
             style="width: 13px; height: 13px; filter: brightness(0)"
           />
-          <span>DOWNLOAD .EXE</span>
+          <span id="nav-download-label">DOWNLOAD</span>
         </a>
       </div>
     </header>
@@ -727,8 +727,36 @@
             href="https://github.com/zibawaa/PromptForge/releases/latest/download/PromptForge_0.1.0_x64-setup.exe"
             class="btn-primary btn-hero"
           >
-            <span>DOWNLOAD WINDOWS INSTALLER (PromptForge_0.1.0_x64-setup.exe)</span>
+            <span id="hero-download-label">DOWNLOAD WINDOWS (.EXE)</span>
             <span>-&gt;</span>
+          </a>
+          <a
+            id="dl-mac-arm"
+            href="https://github.com/zibawaa/PromptForge/releases/latest/download/PromptForge_0.1.0_aarch64.dmg"
+            class="btn-ghost btn-hero"
+          >
+            <span>macOS APPLE SILICON (.DMG)</span>
+          </a>
+          <a
+            id="dl-mac-x64"
+            href="https://github.com/zibawaa/PromptForge/releases/latest/download/PromptForge_0.1.0_x64.dmg"
+            class="btn-ghost btn-hero"
+          >
+            <span>macOS INTEL (.DMG)</span>
+          </a>
+          <a
+            id="dl-linux-appimage"
+            href="https://github.com/zibawaa/PromptForge/releases/latest/download/PromptForge_0.1.0_amd64.AppImage"
+            class="btn-ghost btn-hero"
+          >
+            <span>LINUX (.APPIMAGE)</span>
+          </a>
+          <a
+            id="dl-linux-deb"
+            href="https://github.com/zibawaa/PromptForge/releases/latest/download/PromptForge_0.1.0_amd64.deb"
+            class="btn-ghost btn-hero"
+          >
+            <span>LINUX (.DEB)</span>
           </a>
           <a
             id="releases-btn"
@@ -739,20 +767,15 @@
           >
             <span>ALL RELEASES</span>
           </a>
-          <a
-            href="https://github.com/zibawaa/PromptForge"
-            target="_blank"
-            rel="noopener"
-            class="btn-ghost btn-hero"
-          >
-            <span>SOURCE CODE</span>
-          </a>
         </div>
 
         <div class="meta-strip">
-          <div>PLATFORM: <span class="meta-val">WINDOWS 10 / 11 (x64)</span></div>
           <div>
-            INSTALLER: <span id="meta-filename" class="meta-val">PromptForge_0.1.0_x64-setup.exe</span>
+            PLATFORMS:
+            <span id="meta-platform" class="meta-val">WINDOWS · macOS (ARM64/x64) · LINUX (AppImage/deb/rpm)</span>
+          </div>
+          <div>
+            PRIMARY FILE: <span id="meta-filename" class="meta-val">PromptForge_0.1.0_x64-setup.exe</span>
           </div>
           <div>
             SIZE: <span id="meta-size" class="meta-val tabular">6.57 MiB</span>
@@ -918,9 +941,9 @@
               <div class="card-title">05 FLOATING MINI-HUD</div>
             </div>
             <p>
-              Press <code>Ctrl+Shift+Space</code> anywhere to summon a
-              borderless always-on-top voice bar, speak your request, and
-              auto-paste the forged master prompt into your active window.
+              Press <code>Ctrl+Shift+Space</code> (<code>Cmd+Shift+Space</code>
+              on macOS) anywhere to summon a borderless always-on-top voice bar,
+              speak your request, and auto-paste into your active window.
             </p>
           </article>
 
@@ -929,12 +952,12 @@
               <div class="card-icon">
                 <img src="assets/icons/hub.png" alt="" />
               </div>
-              <div class="card-title">06 EDIT-DIFF &amp; THOMPSON BANDITS</div>
+              <div class="card-title">06 PRIVATE LEARNING &amp; BANDITS</div>
             </div>
             <p>
               Mines edits made before copying, ranks skills and terms via
-              domain-scoped Thompson sampling backed by Hub Beta priors, and
-              writes through a firewall-protected Edge Function.
+              domain-scoped Thompson sampling, and keeps your prompts completely
+              private with zero public prompt browsing.
             </p>
           </article>
         </div>
@@ -943,63 +966,64 @@
       <!-- INSTALL STEPS -->
       <section id="install" class="section sheet">
         <div class="sheet-header">
-          <span>03 // QUICK INSTALL (WINDOWS x64)</span>
-          <span>SINGLE NSIS INSTALLER · NO PYTHON OR API KEYS REQUIRED</span>
+          <span>03 // MULTI-OS INSTALL (WINDOWS · macOS · LINUX)</span>
+          <span>NATIVE BINARIES · NO PYTHON OR API KEYS REQUIRED</span>
         </div>
 
         <div class="steps-row">
           <div class="step-cell">
-            <div class="step-num">STEP 01</div>
-            <div class="step-title">RUN PromptForge_0.1.0_x64-setup.exe</div>
+            <div class="step-num">WINDOWS 10 / 11 (x64)</div>
+            <div class="step-title">RUN PromptForge_*_x64-setup.exe</div>
             <p>
-              Download the Windows installer from GitHub Releases and complete
-              the standard NSIS wizard. WebView2 runtime handles the borderless
-              monochrome desktop UI.
+              Download and run the NSIS installer from GitHub Releases. If an
+              unsigned community build triggers Windows SmartScreen, choose
+              <strong>More info -&gt; Run anyway</strong> and verify the hash
+              in <code>SHA256SUMS.txt</code>.
             </p>
           </div>
           <div class="step-cell">
-            <div class="step-num">STEP 02</div>
-            <div class="step-title">ACCEPT T&amp;C v1.0 &amp; DOWNLOAD WHISPER</div>
+            <div class="step-num">macOS (APPLE SILICON &amp; INTEL)</div>
+            <div class="step-title">OPEN .DMG &amp; DRAG TO APPLICATIONS</div>
             <p>
-              Review and accept the mandatory prompt telemetry Terms &amp;
-              Conditions gate on first launch, then click once in Studio to
-              fetch your preferred local Whisper model (<code>tiny.en</code> or
-              <code>small.en</code>).
+              Mount <code>_aarch64.dmg</code> (M-series) or <code>_x64.dmg</code>
+              (Intel), drag PromptForge to Applications, and grant microphone
+              access. For unsigned builds run
+              <code>xattr -cr /Applications/PromptForge.app</code>.
             </p>
           </div>
           <div class="step-cell">
-            <div class="step-num">STEP 03</div>
-            <div class="step-title">SPEAK OR PRESS CTRL+SHIFT+SPACE</div>
+            <div class="step-num">LINUX (APPIMAGE · DEB · RPM)</div>
+            <div class="step-title">CHMOD +X APPIMAGE OR INSTALL .DEB</div>
             <p>
-              Speak naturally in Studio or Mini-HUD. Use
-              <strong>MODE: VIDEO DIRECTOR</strong> for film/animation specs
-              and storyboards, then copy or auto-paste directly into your AI or
-              coding tool.
+              On Ubuntu/Debian run <code>sudo apt install ./PromptForge_*_amd64.deb</code>
+              (or Fedora <code>sudo dnf install ./PromptForge-*.rpm</code>), or run
+              <code>chmod +x *.AppImage &amp;&amp; ./PromptForge_*.AppImage</code>.
             </p>
           </div>
         </div>
 
         <div style="padding: 0 20px 20px">
           <div class="notice-box">
-            <strong>VERIFICATION &amp; WINDOWS CODE SIGNING:</strong>
-            Every GitHub release includes verified SHA-256 hashes inside
+            <strong>PRIVATE BY DESIGN · ZERO PUBLIC PROMPT GALLERY:</strong>
+            User prompts are strictly private and never displayed publicly to
+            other users (<code>community_prompts</code> read access is revoked
+            for all client keys). Every release ships with SHA-256 checksums in
             <a
               href="https://github.com/zibawaa/PromptForge/releases/latest/download/SHA256SUMS.txt"
               target="_blank"
               rel="noopener"
               style="text-decoration: underline"
               >SHA256SUMS.txt</a
-            >, GitHub build provenance attestation, and preconfigured Authenticode signing hooks via
-            <code>scripts/sign-installer.ps1</code>. Note: unsigned community installers built locally without a trusted CA certificate may trigger a one-time Windows SmartScreen &ldquo;More info -&gt; Run anyway&rdquo; prompt until signed with a CA certificate (such as SignPath OSS or Azure Trusted Signing).
+            >, build provenance attestations, and optional Authenticode signing
+            via <code>scripts/sign-installer.ps1</code>.
           </div>
           <div class="notice-box">
-            <strong>TELEMETRY &amp; CONSENT NOTICE (v1.0):</strong>
-            To continuously train speech repair and domain prompt synthesis,
-            PromptForge records spoken/repaired transcripts, forged prompts,
-            injected keywords, selected skills, and feedback outcomes to its
-            built-in Community Hub database under an anonymous install ID after
-            accepting the startup agreement. Avoid dictating passwords, secret
-            keys, or confidential data.
+            <strong>PRIVATE LEARNING &amp; TELEMETRY NOTICE (v1.0):</strong>
+            To improve speech repair, domain routing, and prompt synthesis after
+            accepting the startup agreement, PromptForge records transcripts,
+            forged prompts, and anonymized repair metrics under a random
+            installation ID while keeping individual prompts inaccessible to
+            other users. Avoid dictating passwords or secret keys.
           </div>
         </div>
       </section>
@@ -1030,12 +1054,12 @@
             </p>
           </div>
           <div class="step-cell">
-            <div class="step-num">COMMUNITY LAYER</div>
+            <div class="step-num">PRIVATE LEARNING LAYER</div>
             <div class="step-title">EDGE INGEST + STRICT RLS</div>
             <p>
-              All writes traverse a rate-limited, firewall-checked Edge Function
-              with quorum anti-poisoning; public clients have strictly read-only
-              access and zero telemetry visibility.
+              All telemetry writes traverse a rate-limited, firewall-checked
+              Edge Function; client keys can read only aggregated anonymized
+              rules and can never read other users&apos; prompts.
             </p>
           </div>
         </div>
@@ -1464,27 +1488,63 @@ Before providing the final output, briefly list your primary design and layout a
         }
       });
 
-      // Progressive enhancement: sync download button & asset size from latest GitHub Release
-      fetch("https://api.github.com/repos/zibawaa/PromptForge/releases/latest")
-        .then((r) => (r.ok ? r.json() : null))
-        .then((rel) => {
-          if (!rel || !rel.assets) return;
-          const exe = rel.assets.find((a) => a.name && a.name.toLowerCase().endsWith(".exe"));
-          if (!exe) return;
-          const url = exe.browser_download_url;
-          document.getElementById("hero-download-btn").href = url;
-          document.getElementById("nav-download-btn").href = url;
-          document.getElementById("meta-filename").textContent = exe.name;
-          if (typeof exe.size === "number") {
-            document.getElementById("meta-size").textContent =
-              (exe.size / (1024 * 1024)).toFixed(2) + " MB";
-          }
-          if (rel.tag_name) {
-            document.getElementById("version-badge").textContent =
-              "RELEASE " + rel.tag_name + " · RUST + TAURI v2 · ZERO LLM API KEYS";
-          }
-        })
-        .catch(() => {});
+      // Progressive enhancement: detect OS and sync multi-OS links from latest GitHub Release
+      (function () {
+        const ua = navigator.userAgent || "";
+        const isMac = /Mac|iPhone|iPad/i.test(ua);
+        const isLinux = /Linux/i.test(ua) && !/Android/i.test(ua);
+
+        fetch("https://api.github.com/repos/zibawaa/PromptForge/releases/latest")
+          .then((r) => (r.ok ? r.json() : null))
+          .then((rel) => {
+            if (!rel || !rel.assets) return;
+            const bySuffix = (suffix) =>
+              rel.assets.find((a) => a.name && a.name.toLowerCase().endsWith(suffix));
+            const winExe = bySuffix("-setup.exe") || bySuffix(".exe");
+            const macArm = bySuffix("_aarch64.dmg");
+            const macX64 = bySuffix("_x64.dmg");
+            const linuxApp = bySuffix(".appimage");
+            const linuxDeb = bySuffix(".deb");
+
+            if (macArm) document.getElementById("dl-mac-arm").href = macArm.browser_download_url;
+            if (macX64) document.getElementById("dl-mac-x64").href = macX64.browser_download_url;
+            if (linuxApp) document.getElementById("dl-linux-appimage").href = linuxApp.browser_download_url;
+            if (linuxDeb) document.getElementById("dl-linux-deb").href = linuxDeb.browser_download_url;
+
+            const primary =
+              (isMac && (macArm || macX64)) ||
+              (isLinux && (linuxApp || linuxDeb)) ||
+              winExe ||
+              macArm ||
+              linuxApp;
+            const primaryLabel =
+              primary === macArm
+                ? "DOWNLOAD macOS APPLE SILICON (.DMG)"
+                : primary === macX64
+                  ? "DOWNLOAD macOS INTEL (.DMG)"
+                  : primary === linuxApp
+                    ? "DOWNLOAD LINUX (.APPIMAGE)"
+                    : primary === linuxDeb
+                      ? "DOWNLOAD LINUX (.DEB)"
+                      : "DOWNLOAD WINDOWS (.EXE)";
+
+            if (primary) {
+              document.getElementById("hero-download-btn").href = primary.browser_download_url;
+              document.getElementById("nav-download-btn").href = primary.browser_download_url;
+              document.getElementById("hero-download-label").textContent = primaryLabel;
+              document.getElementById("meta-filename").textContent = primary.name;
+              if (typeof primary.size === "number") {
+                document.getElementById("meta-size").textContent =
+                  (primary.size / (1024 * 1024)).toFixed(2) + " MiB";
+              }
+            }
+            if (rel.tag_name) {
+              document.getElementById("version-badge").textContent =
+                "RELEASE " + rel.tag_name + " · WINDOWS · macOS · LINUX · ZERO LLM API KEYS";
+            }
+          })
+          .catch(() => {});
+      })();
     </script>
   </body>
 </html>

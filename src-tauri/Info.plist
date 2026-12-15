@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>PromptForge needs microphone access to transcribe your voice locally with offline OpenAI Whisper.</string>
+  <key>NSAppleEventsUsageDescription</key>
+  <string>PromptForge uses System Events optionally when Mini-HUD auto-paste is enabled to paste forged prompts into your active editor.</string>
+</dict>
+</plist>

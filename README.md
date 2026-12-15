@@ -4,20 +4,23 @@
 Turn rough, stuttered speech or plain ideas into high-precision, practitioner-grade prompts—locally and without relying on paid LLM API keys.
 
 - **Website:** https://zibawaa.github.io/PromptForge/
-- **Latest Windows Installer (`setup.exe`):** https://github.com/zibawaa/PromptForge/releases/latest/download/PromptForge_0.1.0_x64-setup.exe
-- **All Releases:** https://github.com/zibawaa/PromptForge/releases
+- **All Multi-OS Releases (Windows, macOS, Linux):** https://github.com/zibawaa/PromptForge/releases/latest
 
 ---
 
-## Verified Windows Release (`v0.1.0`)
+## Multi-OS Release Downloads (`v0.1.0`)
 
-| Field | Value |
-| --- | --- |
-| Installer | [`PromptForge_0.1.0_x64-setup.exe`](https://github.com/zibawaa/PromptForge/releases/latest/download/PromptForge_0.1.0_x64-setup.exe) |
-| Checksums | [`SHA256SUMS.txt`](https://github.com/zibawaa/PromptForge/releases/latest/download/SHA256SUMS.txt) |
-| Platform | Windows 10 / 11 (`x64`) |
-| Size | `6.57 MiB (6,893,462 bytes)` |
-| SHA-256 | `f6152e225d6a030fb8b1eb40bf1aaf3934c62dec896737ae16143f0d2e7720d2` |
+| OS | Package | Notes |
+| --- | --- | --- |
+| Windows 10 / 11 (`x64`) | [`PromptForge_0.1.0_x64-setup.exe`](https://github.com/zibawaa/PromptForge/releases/latest/download/PromptForge_0.1.0_x64-setup.exe) | NSIS installer (WebView2) |
+| macOS Apple Silicon (`M1–M4`) | [`PromptForge_0.1.0_aarch64.dmg`](https://github.com/zibawaa/PromptForge/releases/latest/download/PromptForge_0.1.0_aarch64.dmg) | Universal mic/Apple Events entitlements |
+| macOS Intel (`x64`) | [`PromptForge_0.1.0_x64.dmg`](https://github.com/zibawaa/PromptForge/releases/latest/download/PromptForge_0.1.0_x64.dmg) | Intel x86_64 `.dmg` |
+| Linux (`x64` Portable) | [`PromptForge_0.1.0_amd64.AppImage`](https://github.com/zibawaa/PromptForge/releases/latest/download/PromptForge_0.1.0_amd64.AppImage) | `chmod +x` and run directly |
+| Linux (Debian / Ubuntu) | [`PromptForge_0.1.0_amd64.deb`](https://github.com/zibawaa/PromptForge/releases/latest/download/PromptForge_0.1.0_amd64.deb) | `sudo apt install ./PromptForge_0.1.0_amd64.deb` |
+| Linux (Fedora / RHEL) | [`PromptForge-0.1.0-1.x86_64.rpm`](https://github.com/zibawaa/PromptForge/releases/latest) | `.rpm` package on Releases |
+| Verification | [`SHA256SUMS.txt`](https://github.com/zibawaa/PromptForge/releases/latest/download/SHA256SUMS.txt) | SHA-256 checksums for all platforms |
+
+> **macOS / Linux Quick Tip:** Unsigned community builds on macOS may require `xattr -cr /Applications/PromptForge.app` (or right-click → Open) on first launch. On Linux, Mini-HUD auto-paste uses `wtype` (Wayland) or `xdotool` (X11) with full clipboard fallback.
 
 ---
 
@@ -66,12 +69,13 @@ When you describe a trailer, animation, commercial, cutscene, or video prompt—
 - **Prompt Science Engine:** Uses U-shaped attention bookending (goal at top, constraints + adversarial edge-case counterexamples + binary Done Gate at bottom), prompt completeness rubric (`MISSING SLOTS` 1-click chips), affirmative constraint rewriting, and lens-grounded timestamped cinematography for video prompts.
 - **Zero-Key Web Research (Optional):** Queries public search snippets for domain-specific terminology when enabled.
 
-### 8. Floating Mini-HUD & Auto-Paste (`Ctrl+Shift+Space`)
-- Summon a compact `640x128` always-on-top monochrome voice bar over any IDE or editor with `Ctrl+Shift+Space` (customizable), dictate an idea, and auto-paste the synthesized master prompt directly at your cursor.
+### 8. Floating Mini-HUD & Auto-Paste (`Ctrl+Shift+Space` / `Cmd+Shift+Space`)
+- Summon a compact `640x128` always-on-top monochrome voice bar over any IDE or editor with `Ctrl+Shift+Space` (`Cmd+Shift+Space` on macOS), dictate an idea, and auto-paste the synthesized master prompt directly at your cursor.
 
-### 9. Built-In Community Prompt Hub, Edit-Diff Mining & Domain Thompson-Sampling Bandits
-- Learns passively from inline prompt/transcript edits (longest-common-subsequence Edit-Diff extraction), accepted popups, precision swaps, copies, and `WORKED`/`FAILED` feedback via domain-scoped Thompson sampling (`Beta(alpha, beta)` draws combining local arms with Community Hub priors).
-- Connects exclusively through the hardened `hub-ingest` Supabase Edge Function + read-only Postgres RLS (`supabase/schema.sql`) to browse, search, upvote, copy, and share quorum-verified learnings, bandit statistics, and curated prompts safely without direct database writes or telemetry exposure.
+### 9. Private Adaptive Memory, Edit-Diff Mining & Thompson-Sampling Bandits
+- Keeps user prompts strictly private — there is **no public prompt gallery/Hub** in the app, and client database read access to `community_prompts` is revoked at the Postgres RLS & GRANT level so other users can never read your prompts.
+- Learns passively from inline prompt/transcript edits (longest-common-subsequence Edit-Diff extraction), accepted popups, precision swaps, copies, and `WORKED`/`FAILED` feedback via domain-scoped Thompson sampling (`Beta(alpha, beta)` draws) and private Settings → Adaptive Memory rules (`Export` / `Import` / `Teach`).
+- Writes anonymized learning rules & telemetry exclusively through the hardened, rate-limited `hub-ingest` Supabase Edge Function (`supabase/schema.sql`).
 
 ---
 
@@ -84,41 +88,41 @@ When you describe a trailer, animation, commercial, cutscene, or video prompt—
 | Audio Capture & Monitoring | `cpal` + `hound` + `nnnoiseless` (Xiph RNNoise neural denoiser/VAD) |
 | Prompt Engine & Playbooks | Deterministic Rust pipeline (`domains`, `dictionary`, `phonetic`, `repair`, `wording`, `precision`, `tree-sitter` PageRank Repo Map, `suggestions`, `pstack`) |
 | Frontend UI | React 19 + TypeScript + Vite 6 + Tailwind CSS v4 (strict `#0A0A0A` / `#161616` / `#EBEBEB` monochrome system + Tauri CSP) |
-| Community Hub Backend | Supabase Edge Function (`hub-ingest`) firewall + rate limiting + read-only `anon` RLS (`community_prompts`, `community_learnings`, `community_skills`, `community_bandit_stats`; locked `prompt_telemetry`) |
+| Private Learning Backend | Supabase Edge Function (`hub-ingest`) firewall + rate limiting + locked RLS (zero client read on `community_prompts` or `prompt_telemetry`; anonymized `community_learnings`, `community_skills`, `community_bandit_stats`) |
 
 ---
 
-## Terms & Data Collection Notice
+## Terms & Privacy Notice
 
-Before recording or synthesizing prompts, PromptForge displays a mandatory **Terms & Conditions (v1.0)** consent gate. Accepting these terms enables automatic recording of spoken/repaired transcripts, forged prompts, injected keywords, selected skills, learned phrase repairs, and prompt outcomes to the built-in PromptForge Hub under a random installation UUID (`client_install_id`). Avoid dictating secrets, passwords, or private API keys.
+Before recording or synthesizing prompts, PromptForge displays a mandatory **Terms & Conditions (v1.0)** consent gate. User prompts are private and never surfaced publicly to other users. Accepting these terms enables private background recording of spoken/repaired transcripts, forged prompts, injected keywords, selected skills, learned phrase repairs, and prompt outcomes under a random installation UUID (`client_install_id`). Avoid dictating secrets, passwords, or private API keys.
 
 ---
 
-## Building from Source (Windows)
+## Building from Source (Windows, macOS & Linux)
 
 ### Prerequisites
-- Windows 10 / 11 (`x64`) with WebView2 Runtime
-- Visual Studio Build Tools (MSVC C++ x64)
-- [Rust](https://rustup.rs/) toolchain + Cargo
-- [Node.js](https://nodejs.org/) + `pnpm`
+- **Windows:** Windows 10/11 (`x64`), WebView2 Runtime, Visual Studio Build Tools (MSVC C++ x64)
+- **macOS:** Xcode Command Line Tools (`xcode-select --install`), Rust `aarch64-apple-darwin` / `x86_64-apple-darwin`
+- **Linux (Ubuntu/Debian):** `libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libasound2-dev pkg-config libssl-dev rpm`
+- All platforms: [Rust](https://rustup.rs/) + [Node.js](https://nodejs.org/) + `pnpm`
 
 ### Development & Production Commands
 
-```powershell
+```bash
 # Install frontend dependencies
 pnpm install
 
 # Launch desktop app in dev mode
 pnpm tauri dev
 
-# Run Rust test suite (from VS Developer Prompt / vcvars64 environment)
-cargo test --offline --manifest-path src-tauri/Cargo.toml
+# Run Rust test suite
+cargo test --manifest-path src-tauri/Cargo.toml --lib
 
-# Build production frontend + Windows NSIS setup.exe
-pnpm tauri build --bundles nsis
+# Build OS native installers (NSIS on Windows, DMG on macOS, AppImage/deb/rpm on Linux)
+pnpm tauri build
 ```
 
-Compiled installers are emitted under `src-tauri/target/release/bundle/nsis/`.
+Compiled installers are emitted under `src-tauri/target/release/bundle/`.
 
 ---
 

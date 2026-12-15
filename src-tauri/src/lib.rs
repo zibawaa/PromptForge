@@ -34,11 +34,11 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 use crate::audio::AudioRecorder;
 use crate::models::{
-    AppSettings, DictionaryMatch, EngineProfile, HardwareAccelStatus, HubPrompt,
-    HubPublishRequest, HubStatus, HubSyncSummary, LiveTranscriptEvent, MemoryStore,
-    PrecisionReport, PromptSuggestion, PromptTelemetryPayload, PstackSkill, ShorthandEntry,
-    SpeechRepairResult, StudioRecipe, SynthesizeRequest, SynthesizeResult, TranscriptionOutput,
-    VoiceCommandResult, WhisperModelStatus,
+    AppSettings, DictionaryMatch, EngineProfile, HardwareAccelStatus, HubPublishRequest,
+    HubStatus, HubSyncSummary, LiveTranscriptEvent, MemoryStore, PrecisionReport,
+    PromptSuggestion, PromptTelemetryPayload, PstackSkill, ShorthandEntry, SpeechRepairResult,
+    StudioRecipe, SynthesizeRequest, SynthesizeResult, TranscriptionOutput, VoiceCommandResult,
+    WhisperModelStatus,
 };
 use crate::stt::LocalWhisperEngine;
 
@@ -1280,48 +1280,6 @@ async fn test_hub_connection() -> Result<HubStatus, String> {
 }
 
 #[tauri::command]
-async fn fetch_hub_prompts(
-    state: State<'_, AppState>,
-    domain: Option<String>,
-    query: Option<String>,
-    limit: Option<usize>,
-) -> Result<Vec<HubPrompt>, String> {
-    let settings = hub_creds(&state)?;
-    hub::fetch_community_prompts(
-        &settings.hub_url,
-        &settings.hub_anon_key,
-        domain.as_deref(),
-        query.as_deref(),
-        limit.unwrap_or(30),
-    )
-    .await
-}
-
-#[tauri::command]
-async fn publish_to_hub(
-    state: State<'_, AppState>,
-    mut req: HubPublishRequest,
-) -> Result<HubPrompt, String> {
-    let settings = hub_creds(&state)?;
-    if req.author_handle.as_deref().unwrap_or("").trim().is_empty() {
-        req.author_handle = Some(settings.hub_author_handle.clone());
-    }
-    hub::publish_prompt(&settings.hub_url, &settings.hub_anon_key, &req).await
-}
-
-#[tauri::command]
-async fn upvote_hub_prompt(state: State<'_, AppState>, prompt_id: String) -> Result<u32, String> {
-    let settings = hub_creds(&state)?;
-    hub::upvote_prompt(&settings.hub_url, &settings.hub_anon_key, &prompt_id).await
-}
-
-#[tauri::command]
-async fn record_hub_copy(state: State<'_, AppState>, prompt_id: String) -> Result<(), String> {
-    let settings = hub_creds(&state)?;
-    hub::record_hub_copy(&settings.hub_url, &settings.hub_anon_key, &prompt_id).await
-}
-
-#[tauri::command]
 async fn sync_hub_learnings(state: State<'_, AppState>) -> Result<HubSyncSummary, String> {
     let settings = hub_creds(&state)?;
     hub::sync_learnings(
@@ -1607,6 +1565,7 @@ pub fn run() {
             live_stt_gen: Arc::new(AtomicU64::new(0)),
         })
         .setup(move |app| {
+            #[cfg(not(target_os = "macos"))]
             if let (Some(win), Some(icon)) = (
                 app.get_webview_window("main"),
                 app.default_window_icon().cloned(),
@@ -1703,10 +1662,6 @@ pub fn run() {
             record_prompt_copied,
             learn_from_user_edit,
             test_hub_connection,
-            fetch_hub_prompts,
-            publish_to_hub,
-            upvote_hub_prompt,
-            record_hub_copy,
             sync_hub_learnings,
         ])
         .run(tauri::generate_context!())

@@ -9,8 +9,6 @@ import type {
   DictionaryMatch,
   EngineProfile,
   HardwareAccelStatus,
-  HubPrompt,
-  HubPublishRequest,
   HubStatus,
   HubSyncSummary,
   HudHandoffEvent,
@@ -178,18 +176,6 @@ export const api = {
     }).catch(() => null),
 
   testHubConnection: () => invoke<HubStatus>("test_hub_connection"),
-  fetchHubPrompts: (domain?: string | null, query?: string | null, limit?: number) =>
-    invoke<HubPrompt[]>("fetch_hub_prompts", {
-      domain: domain ?? null,
-      query: query ?? null,
-      limit: limit ?? 30,
-    }),
-  publishToHub: (req: HubPublishRequest) =>
-    invoke<HubPrompt>("publish_to_hub", { req }),
-  upvoteHubPrompt: (promptId: string) =>
-    invoke<number>("upvote_hub_prompt", { promptId }),
-  recordHubCopy: (promptId: string) =>
-    invoke<void>("record_hub_copy", { promptId }).catch(() => {}),
   syncHubLearnings: () => invoke<HubSyncSummary>("sync_hub_learnings"),
 
   lookupDictionaryMatches: (

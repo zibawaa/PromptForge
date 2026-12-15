@@ -1,10 +1,15 @@
-name: Release Windows Installer
+name: Release Multi-OS Installers
 
 on:
   push:
     tags:
       - "v*"
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to attach multi-OS installers to"
+        required: false
+        default: "v0.1.0"
 
 permissions:
   contents: write
@@ -12,11 +17,61 @@ permissions:
   attestations: write
 
 jobs:
-  build-and-release:
-    runs-on: windows-latest
+  build:
+    name: Build (${{ matrix.label }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: windows-x64
+            os: windows-latest
+            rust_target: ""
+            bundles: nsis
+            artifact_name: bundle-windows-x64
+            upload_paths: |
+              src-tauri/target/release/bundle/nsis/*-setup.exe
+          - label: macos-aarch64
+            os: macos-latest
+            rust_target: aarch64-apple-darwin
+            bundles: dmg
+            artifact_name: bundle-macos-aarch64
+            upload_paths: |
+              src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg
+          - label: macos-x64
+            os: macos-latest
+            rust_target: x86_64-apple-darwin
+            bundles: dmg
+            artifact_name: bundle-macos-x64
+            upload_paths: |
+              src-tauri/target/x86_64-apple-darwin/release/bundle/dmg/*.dmg
+          - label: linux-x64
+            os: ubuntu-22.04
+            rust_target: ""
+            bundles: deb,rpm,appimage
+            artifact_name: bundle-linux-x64
+            upload_paths: |
+              src-tauri/target/release/bundle/deb/*.deb
+              src-tauri/target/release/bundle/rpm/*.rpm
+              src-tauri/target/release/bundle/appimage/*.AppImage
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Install Linux system dependencies
+        if: matrix.os == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            libasound2-dev \
+            pkg-config \
+            libssl-dev \
+            rpm
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -30,22 +85,38 @@ jobs:
 
       - name: Setup Rust stable toolchain
         uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust_target }}
 
       - name: Cache Cargo artifacts
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
+          key: ${{ matrix.label }}
 
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
 
       - name: Run Rust unit tests
-        run: cargo test --offline --manifest-path src-tauri/Cargo.toml
+        run: cargo test --manifest-path src-tauri/Cargo.toml --lib
 
-      - name: Build Windows NSIS installer
-        run: pnpm tauri build --bundles nsis
+      - name: Build Windows installer
+        if: matrix.os == 'windows-latest'
+        run: pnpm tauri build --bundles ${{ matrix.bundles }}
 
-      - name: Check configured signing credentials
+      - name: Build macOS DMG (${{ matrix.rust_target }})
+        if: matrix.os == 'macos-latest'
+        run: |
+          pnpm tauri build --bundles ${{ matrix.bundles }} --target ${{ matrix.rust_target }} || (sleep 10 && pnpm tauri build --bundles ${{ matrix.bundles }} --target ${{ matrix.rust_target }})
+
+      - name: Build Linux bundles
+        if: matrix.os == 'ubuntu-22.04'
+        env:
+          NO_STRIP: "true"
+        run: pnpm tauri build --bundles ${{ matrix.bundles }}
+
+      - name: Check configured Windows signing credentials
+        if: matrix.os == 'windows-latest'
         id: sign_check
         shell: pwsh
         env:
@@ -60,8 +131,8 @@ jobs:
           "azure=$hasAzure" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           "pfx=$hasPfx" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
 
-      - name: Sign installer via Azure Trusted Signing (if configured)
-        if: steps.sign_check.outputs.azure == 'True' || steps.sign_check.outputs.azure == 'true'
+      - name: Sign Windows installer via Azure Trusted Signing (if configured)
+        if: matrix.os == 'windows-latest' && (steps.sign_check.outputs.azure == 'True' || steps.sign_check.outputs.azure == 'true')
         uses: azure/trusted-signing-action@v0.5.8
         with:
           azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
@@ -75,8 +146,8 @@ jobs:
           file-digest: SHA256
           timestamp-rfc3161: http://timestamp.digicert.com
 
-      - name: Sign installer via PFX secret (if configured)
-        if: steps.sign_check.outputs.pfx == 'True' || steps.sign_check.outputs.pfx == 'true'
+      - name: Sign Windows installer via PFX secret (if configured)
+        if: matrix.os == 'windows-latest' && (steps.sign_check.outputs.pfx == 'True' || steps.sign_check.outputs.pfx == 'true')
         shell: pwsh
         env:
           CERT_B64: ${{ secrets.WINDOWS_CERT_BASE64 }}
@@ -87,22 +158,54 @@ jobs:
           .\scripts\sign-installer.ps1 -PfxPath $pfxPath -PfxPassword $env:WINDOWS_CERT_PFX_PASSWORD
           Remove-Item -Force $pfxPath
 
-      - name: Generate SHA256SUMS.txt
-        shell: pwsh
-        run: |
-          $nsisDir = "src-tauri\target\release\bundle\nsis"
-          $setup = Get-ChildItem -Path $nsisDir -Filter "*-setup.exe" | Select-Object -First 1
-          $sha = (Get-FileHash -Path $setup.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-          "$sha  $($setup.Name)" | Out-File -FilePath (Join-Path $nsisDir "SHA256SUMS.txt") -Encoding ascii -NoNewline
+      - name: Upload bundle artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact_name }}
+          path: ${{ matrix.upload_paths }}
 
-      - name: Attest build provenance
+  publish:
+    name: Publish Multi-OS Release
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all OS bundles
+        uses: actions/download-artifact@v4
+        with:
+          path: dist-release
+          merge-multiple: true
+
+      - name: Flatten bundle directory and generate SHA256SUMS.txt
+        shell: bash
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          GITHUB_REF_TYPE: ${{ github.ref_type }}
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+        run: |
+          find dist-release -mindepth 2 -type f -exec mv -t dist-release {} +
+          find dist-release -mindepth 1 -type d -empty -delete
+          (cd dist-release && sha256sum * > SHA256SUMS.txt)
+          ls -lh dist-release
+          cat dist-release/SHA256SUMS.txt
+          TAG="${INPUT_TAG:-}"
+          if [ -z "$TAG" ]; then
+            if [ "${GITHUB_REF_TYPE:-}" = "tag" ] && [ -n "${GITHUB_REF_NAME:-}" ]; then
+              TAG="$GITHUB_REF_NAME"
+            else
+              TAG="v0.1.0"
+            fi
+          fi
+          echo "RELEASE_TAG=$TAG" >> "$GITHUB_ENV"
+
+      - name: Attest multi-OS build provenance
         uses: actions/attest-build-provenance@v2
         with:
-          subject-path: src-tauri/target/release/bundle/nsis/*-setup.exe
+          subject-path: dist-release/*
 
-      - name: Upload release assets
+      - name: Upload multi-OS assets to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ env.RELEASE_TAG }}
+          name: "PromptForge ${{ env.RELEASE_TAG }} — Windows, macOS & Linux"
           files: |
-            src-tauri/target/release/bundle/nsis/*-setup.exe
-            src-tauri/target/release/bundle/nsis/SHA256SUMS.txt
+            dist-release/*

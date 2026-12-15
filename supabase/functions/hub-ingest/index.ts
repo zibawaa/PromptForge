@@ -33,8 +33,6 @@ const BLOCKED_FRAGMENTS = [
 
 const RATE_LIMITS: Record<string, { windowSecs: number; maxHits: number }> = {
   publish_prompt: { windowSecs: 3600, maxHits: 60 },
-  upvote_prompt: { windowSecs: 60, maxHits: 30 },
-  record_copy: { windowSecs: 60, maxHits: 30 },
   upsert_learning: { windowSecs: 3600, maxHits: 240 },
   record_bandit_signal: { windowSecs: 60, maxHits: 120 },
   record_telemetry: { windowSecs: 3600, maxHits: 180 },
@@ -178,6 +176,9 @@ Deno.serve(async (req: Request): Promise<Response> => {
   }
 
   const action = asCleanString(body.action, 40);
+  if (action === "upvote_prompt" || action === "record_copy") {
+    return jsonResponse(410, { error: "Public prompt gallery is disabled for user privacy." });
+  }
   const limitCfg = RATE_LIMITS[action];
   if (!limitCfg) {
     return jsonResponse(400, { error: "Unsupported Hub ingest action." });
@@ -269,26 +270,9 @@ Deno.serve(async (req: Request): Promise<Response> => {
     });
 
     if (error || !data) {
-      return jsonResponse(400, { error: "Unable to publish prompt to Community Hub." });
+      return jsonResponse(400, { error: "Unable to record prompt for private learning." });
     }
     return jsonResponse(200, { ok: true, prompt: data });
-  }
-
-  if (action === "upvote_prompt" || action === "record_copy") {
-    const promptId = asCleanString(body.prompt_id, 64);
-    if (!UUID_RE.test(promptId)) {
-      return jsonResponse(400, { error: "Invalid prompt identifier." });
-    }
-    const voteKind = action === "upvote_prompt" ? "upvote" : "copy";
-    const { data, error } = await admin.rpc("srv_vote_prompt", {
-      p_prompt_id: promptId,
-      p_client_hash: clientHash,
-      p_vote_kind: voteKind,
-    });
-    if (error) {
-      return jsonResponse(400, { error: "Unable to record prompt vote." });
-    }
-    return jsonResponse(200, { ok: true, count: Number(data ?? 0) });
   }
 
   if (action === "upsert_learning") {

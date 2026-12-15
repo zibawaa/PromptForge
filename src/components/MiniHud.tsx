@@ -4,12 +4,17 @@ import { ArrowUpRight, Check, Loader2, Mic, Square, X } from "lucide-react";
 import { api } from "../api";
 import type { AppSettings, PromptSuggestion } from "../types";
 
+const DEFAULT_HOTKEY_LABEL =
+  typeof navigator !== "undefined" && /Mac|iPhone|iPad/i.test(navigator.platform)
+    ? "CMD+SHIFT+SPACE"
+    : "CTRL+SHIFT+SPACE";
+
 export const MiniHud: React.FC = () => {
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [activeProfileId, setActiveProfileId] = useState<string | null>(null);
   const [isRecording, setIsRecording] = useState(false);
   const [isBusy, setIsBusy] = useState(false);
-  const [statusLabel, setStatusLabel] = useState("READY · CTRL+SHIFT+SPACE");
+  const [statusLabel, setStatusLabel] = useState(`READY · ${DEFAULT_HOTKEY_LABEL}`);
   const [liveText, setLiveText] = useState("");
   const [finalText, setFinalText] = useState("");
   const [audioLevel, setAudioLevel] = useState(0);
@@ -77,7 +82,7 @@ export const MiniHud: React.FC = () => {
 
       setStatusLabel("PASTING TO EDITOR");
       await api.autoPastePrompt(synthesized.master_prompt);
-      setStatusLabel("READY · CTRL+SHIFT+SPACE");
+      setStatusLabel(`READY · ${DEFAULT_HOTKEY_LABEL}`);
       setFinalText("");
       setTopSuggestion(null);
       setExtraKeywords([]);

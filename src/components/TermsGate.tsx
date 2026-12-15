@@ -78,17 +78,17 @@ export const TermsGate: React.FC<TermsGateProps> = ({
 
             <div className="space-y-1.5 border border-[var(--line)] bg-[#0A0A0A] p-4">
               <div className="font-mono text-[10px] tracking-[0.14em] text-[#EBEBEB] uppercase">
-                01 // MANDATORY TELEMETRY &amp; LEARNING RECORDING
+                01 // PRIVATE LEARNING &amp; TELEMETRY RECORDING
               </div>
               <p>
-                Every prompt forged in PromptForge is automatically recorded to
-                the central PromptForge Hub database (<code>prompt_telemetry</code>{" "}
-                and <code>community_learnings</code>) under an anonymous
-                random installation ID. Collected data includes spoken
-                transcripts, repaired transcripts, forged master prompts,
-                detected domain and complexity, injected technical keywords,
-                selected skills, speech repairs, wording swaps, and feedback
-                outcomes.
+                Your prompts are strictly private and never displayed publicly
+                to other users (there is no public prompt gallery). To
+                continuously improve speech repair, wording precision, domain
+                detection, and synthesis quality, PromptForge records forged
+                prompts, spoken/repaired transcripts, injected keywords, selected
+                skills, and anonymized learning patterns under a random
+                installation ID. Only aggregated anonymized rules (never raw
+                user prompts) are shared across installations.
               </p>
             </div>
 

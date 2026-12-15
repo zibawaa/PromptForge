@@ -43,7 +43,6 @@ interface PromptOutputProps {
   onOpenRoadmapQuestion?: (pillar: QualityPillar) => void;
   openSuggestionsCount?: number;
   onFeedback?: (worked: boolean) => void;
-  onPublishToHub?: () => Promise<void>;
 }
 
 type OutputTab = "master" | "poteto" | "xml" | "compact" | "gdd" | "upgrades";
@@ -121,13 +120,10 @@ export const PromptOutput: React.FC<PromptOutputProps> = ({
   onOpenRoadmapQuestion,
   openSuggestionsCount = 0,
   onFeedback,
-  onPublishToHub,
 }) => {
   const [activeTab, setActiveTab] = useState<OutputTab>("master");
   const [copied, setCopied] = useState(false);
   const [feedbackSent, setFeedbackSent] = useState<"good" | "bad" | null>(null);
-  const [publishing, setPublishing] = useState(false);
-  const [published, setPublished] = useState(false);
   const [newKw, setNewKw] = useState("");
   const [refineText, setRefineText] = useState("");
   const [showSkillEval, setShowSkillEval] = useState(false);
@@ -145,7 +141,6 @@ export const PromptOutput: React.FC<PromptOutputProps> = ({
     }
     setDisabledIds(initial);
     setFeedbackSent(null);
-    setPublished(false);
     setIsEditingPrompt(false);
     setEditedPromptText("");
     setLearnedEditCount(null);
@@ -210,17 +205,6 @@ export const PromptOutput: React.FC<PromptOutputProps> = ({
     }
     setCopied(true);
     setTimeout(() => setCopied(false), 1800);
-  };
-
-  const handlePublishClick = async () => {
-    if (!onPublishToHub || publishing || published) return;
-    setPublishing(true);
-    try {
-      await onPublishToHub();
-      setPublished(true);
-    } finally {
-      setPublishing(false);
-    }
   };
 
   const handleAddKw = (e: React.FormEvent) => {
@@ -332,8 +316,11 @@ export const PromptOutput: React.FC<PromptOutputProps> = ({
                       : ""}
                   </span>
                 )}
-                <span className="border border-[var(--line)] bg-[#0A0A0A] px-2 py-0.5 text-[var(--ink-3)]">
-                  AUTO-SYNCED TO HUB
+                <span
+                  title="Private learning sync active — your prompts are never displayed to other users"
+                  className="border border-[var(--line)] bg-[#0A0A0A] px-2 py-0.5 text-[var(--ink-3)]"
+                >
+                  PRIVATE LEARNING SYNC
                 </span>
                 {learnedEditCount !== null && (
                   <span className="border border-[#EBEBEB] bg-[#EBEBEB] px-2 py-0.5 text-[#0A0A0A]">
@@ -599,20 +586,6 @@ export const PromptOutput: React.FC<PromptOutputProps> = ({
                     NEEDS WORK
                   </button>
                 </>
-              )}
-              {onPublishToHub && (
-                <button
-                  type="button"
-                  disabled={publishing || published}
-                  onClick={() => void handlePublishClick()}
-                  className="border border-[var(--line)] bg-[#0A0A0A] px-2.5 py-1 font-mono text-[9.5px] tracking-[0.08em] text-[var(--ink-2)] uppercase transition-colors hover:border-[var(--line-strong)] hover:text-[#EBEBEB] disabled:opacity-50"
-                >
-                  {published
-                    ? "PUBLISHED"
-                    : publishing
-                      ? "PUBLISHING..."
-                      : "SHARE TO HUB"}
-                </button>
               )}
               <button
                 type="button"

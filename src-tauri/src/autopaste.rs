@@ -85,7 +85,46 @@ mod imp {
     }
 }
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(target_os = "macos")]
+mod imp {
+    use std::process::Command;
+
+    pub fn paste_via_ctrl_v() -> Result<(), String> {
+        let status = Command::new("osascript")
+            .args([
+                "-e",
+                "tell application \"System Events\" to keystroke \"v\" using command down",
+            ])
+            .status();
+        let _ = status;
+        Ok(())
+    }
+}
+
+#[cfg(target_os = "linux")]
+mod imp {
+    use std::env;
+    use std::process::Command;
+
+    pub fn paste_via_ctrl_v() -> Result<(), String> {
+        if env::var_os("WAYLAND_DISPLAY").is_some() {
+            if let Ok(status) = Command::new("wtype")
+                .args(["-M", "ctrl", "-k", "v", "-m", "ctrl"])
+                .status()
+            {
+                if status.success() {
+                    return Ok(());
+                }
+            }
+        }
+        let _ = Command::new("xdotool")
+            .args(["key", "--clearmodifiers", "ctrl+v"])
+            .status();
+        Ok(())
+    }
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
 mod imp {
     pub fn paste_via_ctrl_v() -> Result<(), String> {
         Ok(())

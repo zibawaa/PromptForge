@@ -213,6 +213,16 @@ fn suppress_window(cmd: &mut Command) {
     }
 }
 
+#[cfg(target_os = "windows")]
+fn python_executable() -> &'static str {
+    "python"
+}
+
+#[cfg(not(target_os = "windows"))]
+fn python_executable() -> &'static str {
+    "python3"
+}
+
 pub fn detect_hardware_accel() -> HardwareAccelStatus {
     static GPU_NAME_CACHE: OnceLock<Option<String>> = OnceLock::new();
     let gpu_name = GPU_NAME_CACHE
@@ -234,7 +244,7 @@ pub fn detect_hardware_accel() -> HardwareAccelStatus {
         })
         .clone();
 
-    let mut py_cmd = Command::new("python");
+    let mut py_cmd = Command::new(python_executable());
     py_cmd.args([
         "-c",
         "import importlib.util; print('1' if importlib.util.find_spec('faster_whisper') else '0')",
@@ -1060,7 +1070,7 @@ segments, _ = model.transcribe(wav_path, language="en", beam_size=1, initial_pro
 print(" ".join(seg.text.strip() for seg in segments if seg.text.strip()))
 "#;
 
-    let mut cmd = Command::new("python");
+    let mut cmd = Command::new(python_executable());
     cmd.arg("-c")
         .arg(py_script)
         .arg(model)
