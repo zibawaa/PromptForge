@@ -40,6 +40,8 @@ chrono = { version = "0.4", features = ["serde"] }
 uuid = { version = "1", features = ["v4"] }
 thiserror = "2"
 dirs = "6"
+flate2 = "1"
+nnnoiseless = "0.5"
 
 [dev-dependencies]
 tempfile = "3"
@@ -92,4 +94,7 @@ opt-level = 3
 opt-level = 3
 
 [profile.dev.package.tokenizers]
+opt-level = 3
+
+[profile.dev.package.nnnoiseless]
 opt-level = 3

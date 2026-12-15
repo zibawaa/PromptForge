@@ -16,17 +16,17 @@ Turn rough, stuttered speech or plain ideas into high-precision, practitioner-gr
 | Installer | [`PromptForge_0.1.0_x64-setup.exe`](https://github.com/zibawaa/PromptForge/releases/latest/download/PromptForge_0.1.0_x64-setup.exe) |
 | Checksums | [`SHA256SUMS.txt`](https://github.com/zibawaa/PromptForge/releases/latest/download/SHA256SUMS.txt) |
 | Platform | Windows 10 / 11 (`x64`) |
-| Size | `5.24 MiB (5,492,591 bytes)` |
-| SHA-256 | `0eb929e925075a0605d91cd5cdaffe0205eb331f9dc849075418c9ba86f367d3` |
+| Size | `5.76 MiB (6,040,035 bytes)` |
+| SHA-256 | `9380b69e822f2e38c6b3dbf436aa4bdcd858351beeb8f258bc8b0cab3412337a` |
 
 ---
 
 ## Key Capabilities
 
-### 1. Offline Voice Capture, Live Grey Interim Text & DSP Cleanup
-- **Local Whisper (`candle`):** Transcribes offline without cloud speech API keys (`tiny.en`, `base.en`, `small.en`, `large-v3-turbo`), streaming live italic interim text while you speak.
-- **Voice DSP & Monitoring:** High-pass hum filter, pre-emphasis, adaptive noise-gate suppression, self-monitoring sidetone playback, and automatic silence detection (VAD).
-- **Speech Sense & Repair:** Deduplicates human stutters and repeated words (`"I want you. I want you to..."`), fixes homophones, expands shorthands, and turns rambling speech into coherent technical intent.
+### 1. Offline Voice Capture, RNNoise Neural DSP & Phonetic Repair
+- **Local Whisper (`candle`) with Vocabulary Biasing & `LocalAgreement-2`:** Injects active repo symbols and domain terminology into Whisper `initial_prompt` (`<|startofprev|>`), streams flicker-free confirmed vs tentative grey words via Macháček et al.'s `LocalAgreement-2`, and suppresses silence hallucinations using gzip `compression_ratio` (> 2.4) + logprob gating (`flate2`).
+- **Pure-Rust RNNoise (`nnnoiseless`) Neural Noise Suppression & VAD:** Resamples live microphone frames to 48 kHz / 10 ms RNNoise RNN windows alongside 80 Hz HPF hum removal, self-monitoring sidetone, and neural voice-activity auto-stop.
+- **Double Metaphone + SymSpell Phonetic & Speech Repair:** Deduplicates human stutters, repairs phonetic multi-word jargon (`"cast gated shadow maps"` → **Cascaded Shadow Maps**, `"post grass q l"` → **PostgreSQL**), expands shorthands, and turns rambling speech into coherent engineering intent.
 
 ### 2. Target AI Prompt Formatting (`Claude`, `ChatGPT`, `Gemini`, `DeepSeek`, `Kimi`, `Video AI`)
 PromptForge adapts the synthesized output to match how each target model responds best:
@@ -38,7 +38,7 @@ PromptForge adapts the synthesized output to match how each target model respond
 - **Video AI:** Ready-to-paste natural-language shot prose starting directly with `"Create a ..."` plus positive continuity cues.
 
 ### 3. Game & Engine Context Brief + Popup Questions
-- Detects combat/game/engine requests (for example, *"a combat system that feels snappy"*) and asks what game you are building, what the player does, engine/language stack, and core features/feel pillars via popups and the **01C // GAME & ENGINE CONTEXT BRIEF** panel.
+- Detects **explicit game-making** requests (e.g., *"in my game"*, *"game design"*, *"combat system that feels snappy"*, excluding non-game-making porting/recompilation/optimization requests) and asks what game you are building, what the player does, engine/language stack, and core features/feel pillars via popups and the **01C // GAME & ENGINE CONTEXT BRIEF** panel.
 
 ### 4. Video Director & Storyboard Builder (Natural-Language Prompts)
 When you describe a trailer, animation, commercial, cutscene, or video prompt—or switch to **MODE: VIDEO DIRECTOR**—PromptForge opens an interactive production brief asking for:
@@ -55,16 +55,17 @@ When you describe a trailer, animation, commercial, cutscene, or video prompt—
 - Surfaces interactive clarification popups (for example, resolving `"bouncing light"` to **Global Illumination (GI)** or missing video parameters) with one-click injection into the final prompt.
 - Highlights vague filler terms (`tight`, `cool`, `realistic`, `fast`) inline with dotted underlines and click-to-swap engineering terminology.
 
-### 6. Local Engine Scanner & Auto-Evaluated `cursor/plugins` Skills
-- **Engine Folder Scanner:** Indexes local codebases (respecting `.gitignore`) to ground prompts in real project subsystems, file paths, and symbols.
+### 6. Structural Repo Map (PageRank), Git Co-Change Graph & Auto-Evaluated `cursor/plugins` Skills
+- **Tree-Style Structural Repo Map & Personalized PageRank:** Extracts function/struct/shader signatures, builds a cross-file definition-to-reference + git co-change temporal coupling graph (`git log`), and ranks top architectural context into an elided repo map for your target AI.
 - **44 Built-In Skills Across [`cursor/plugins`](https://github.com/cursor/plugins/tree/main):** Automatically evaluates every single skill on every prompt (`pstack`, `cursor-team-kit`, `dyl-stack`, `thermos`, `ralph-loop`, and `advisor`) to apply only the truly relevant playbooks (`architect`, `statechart`, `tdd`, `verify-this`, `benchmark-checklist`, `thermo-nuclear-review`, `principle-the-algorithm`, etc.) without manual toggling — plus a full per-prompt `AUTO-EVALUATED SKILLS` inspection trace.
+- **Prompt Science Engine:** Uses U-shaped attention bookending (goal at top, constraints + adversarial edge-case counterexamples + binary Done Gate at bottom), prompt completeness rubric (`MISSING SLOTS` 1-click chips), affirmative constraint rewriting, and lens-grounded timestamped cinematography for video prompts.
 - **Zero-Key Web Research (Optional):** Queries public search snippets for domain-specific terminology when enabled.
 
 ### 7. Floating Mini-HUD & Auto-Paste (`Ctrl+Shift+Space`)
 - Summon a compact `640x128` always-on-top monochrome voice bar over any IDE or editor with `Ctrl+Shift+Space` (customizable), dictate an idea, and auto-paste the synthesized master prompt directly at your cursor.
 
-### 8. Built-In Community Prompt Hub & Adaptive Memory
-- Learns locally from accepted popups, precision word swaps, speech repairs, copies, and worked/failed feedback outcomes.
+### 8. Built-In Community Prompt Hub, Edit-Diff Mining & Beta-Bandit Memory
+- Learns passively from inline prompt/transcript edits (longest-common-subsequence Edit-Diff extraction), accepted popups, precision swaps, copies, and `WORKED`/`FAILED` feedback via contextual Beta-distribution bandit scoring (`BanditArm`).
 - Connects exclusively to the built-in PromptForge Community Hub database (`supabase/schema.sql`) to browse, search, upvote, copy, and share top prompts and crowd-sourced speech repair rules.
 
 ---
@@ -74,9 +75,9 @@ When you describe a trailer, animation, commercial, cutscene, or video prompt—
 | Layer | Technology |
 | --- | --- |
 | Desktop Shell & IPC | Rust + Tauri v2 (`decorations: false` custom borderless shell) |
-| Offline Speech-to-Text | Candle Whisper (`candle-core`, `candle-nn`, `candle-transformers`, `tokenizers`) |
-| Audio Capture & Monitoring | `cpal` + `hound` + custom DSP noise gate / resampler |
-| Prompt Engine & Playbooks | Deterministic Rust pipeline (`domains`, `dictionary`, `repair`, `wording`, `precision`, `suggestions`, `pstack`) |
+| Offline Speech-to-Text | Candle Whisper + `flate2` hallucination gate + `initial_prompt` + `LocalAgreement-2` |
+| Audio Capture & Monitoring | `cpal` + `hound` + `nnnoiseless` (Xiph RNNoise neural denoiser/VAD) |
+| Prompt Engine & Playbooks | Deterministic Rust pipeline (`domains`, `dictionary`, `phonetic`, `repair`, `wording`, `precision`, `scanner` PageRank Repo Map, `suggestions`, `pstack`) |
 | Frontend UI | React 19 + TypeScript + Vite 6 + Tailwind CSS v4 (strict `#0A0A0A` / `#161616` / `#EBEBEB` monochrome system) |
 | Community Hub Backend | Supabase Postgres with Row Level Security (`public.community_prompts`, `community_learnings`, `community_skills`, `prompt_telemetry`) |
 

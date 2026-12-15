@@ -6,13 +6,13 @@ import type { GameBrief } from "../types";
 
 export const DEFAULT_GAME_BRIEF: GameBrief = {
   game_title_or_concept: "",
-  genre: "3rd-Person Action / Soulslike",
-  perspective_camera: "3rd-Person Over-Shoulder",
-  engine_stack: "Unreal Engine 5 (C++)",
+  genre: "",
+  perspective_camera: "",
+  engine_stack: "",
   core_loop: "",
-  core_features: ["Melee Parrying", "Input Buffering", "Hitstop & Screen Shake"],
-  feel_target: "Snappy & Frame-Exact",
-  platform_perf: "PC · 60-120 FPS",
+  core_features: [],
+  feel_target: "",
+  platform_perf: "",
 };
 
 interface GameBriefBuilderProps {

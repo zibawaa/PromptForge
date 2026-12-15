@@ -76,6 +76,30 @@ const DEFAULT_SETTINGS: AppSettings = {
   client_install_id: "",
 };
 
+function hasExplicitGameMakingIntent(text: string): boolean {
+  const explicitGameMaking =
+    /\b(game design|my game|our game|the game we(?:'re| are) (?:making|building)|make a game|making a game|build a game|building a game|create a game|creating a game|develop(?:ing)? a game|game dev|gamedev)\b/i.test(
+      text
+    );
+  if (explicitGameMaking) {
+    return true;
+  }
+
+  const excludedNonMaking =
+    /\b(pc port|xbox|playstation|ps5|ps4|switch|nintendo|emulator|emulation|recompil\w*|decompil\w*|modding|fps unlock|upscal\w*|optimize the rust code|rust port)\b/i.test(
+      text
+    );
+  if (excludedNonMaking) {
+    return false;
+  }
+
+  return (
+    /\b(game mechanic|gameplay mechanic|combat system|melee combat|boss fight|skill tree|character controller|level design|game loop|gameplay loop|hitstop|parry(?:ing)? system|soulslike|metroidvania|roguelike|platformer)\b/i.test(
+      text
+    ) || /\bcombat\b.*\bsnappy\b|\bsnappy\b.*\bcombat\b/i.test(text)
+  );
+}
+
 export function App() {
   const [nav, setNav] = useState<NavSection>("studio");
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
@@ -103,6 +127,11 @@ export function App() {
 
   const [transcript, setTranscript] = useState("");
   const [liveInterimText, setLiveInterimText] = useState("");
+  const [liveConfirmedText, setLiveConfirmedText] = useState("");
+  const [liveTentativeText, setLiveTentativeText] = useState("");
+  const [lastTranscribedDraft, setLastTranscribedDraft] = useState<string | null>(
+    null
+  );
   const [suggestions, setSuggestions] = useState<PromptSuggestion[]>([]);
   const [acceptedSuggestionIds, setAcceptedSuggestionIds] = useState<string[]>(
     []
@@ -121,6 +150,7 @@ export function App() {
   const [videoBriefDismissed, setVideoBriefDismissed] = useState(false);
   const [gameBrief, setGameBrief] = useState<GameBrief>(DEFAULT_GAME_BRIEF);
   const [gameBriefOpen, setGameBriefOpen] = useState(false);
+  const [gameBriefManualOpen, setGameBriefManualOpen] = useState(false);
   const [gameBriefDismissed, setGameBriefDismissed] = useState(false);
   const [activeProfileId, setActiveProfileId] = useState<string | null>(null);
   const [enableWebResearch, setEnableWebResearch] = useState(true);
@@ -324,6 +354,19 @@ export function App() {
         return;
       }
 
+      if (
+        lastTranscribedDraft &&
+        !opts?.transcriptOverride &&
+        cleaned !== lastTranscribedDraft.trim()
+      ) {
+        void api.learnFromUserEdit(
+          lastTranscribedDraft,
+          cleaned,
+          result?.intent.detected_domain ?? targetMode
+        );
+        setLastTranscribedDraft(cleaned);
+      }
+
       setErrorMsg(null);
       setIsSynthesizing(true);
       setProgress({
@@ -381,6 +424,7 @@ export function App() {
       targetAi,
       gameBrief,
       gameBriefOpen,
+      lastTranscribedDraft,
     ]
   );
 
@@ -399,11 +443,14 @@ export function App() {
           suggTerms
         );
         setLiveInterimText("");
+        setLiveConfirmedText("");
+        setLiveTentativeText("");
         const prev = transcriptRef.current.trim();
         const combined = prev
           ? `${prev} ${out.transcript}`.trim()
           : out.transcript.trim();
         setTranscript(combined);
+        setLastTranscribedDraft(combined);
 
         if (out.raw_transcript && out.raw_transcript !== out.transcript) {
           setRawTranscriptNote(out.raw_transcript);
@@ -472,6 +519,8 @@ export function App() {
         }
       } catch (err) {
         setLiveInterimText("");
+        setLiveConfirmedText("");
+        setLiveTentativeText("");
         setErrorMsg(`Offline Whisper error: ${String(err)}`);
       } finally {
         setIsTranscribing(false);
@@ -492,10 +541,12 @@ export function App() {
         stopPlayback();
         setIsPreviewingMic(false);
         setLiveInterimText("");
+        setLiveConfirmedText("");
+        setLiveTentativeText("");
         setVoiceCmdActions([]);
         setElapsedSecs(0);
         setAudioLevel(0);
-        await api.startRecording(settings.selected_mic);
+        await api.startRecording(settings.selected_mic, activeProfileIdRef.current);
         setIsRecording(true);
       } catch (err) {
         setErrorMsg(`Microphone error: ${String(err)}`);
@@ -535,6 +586,8 @@ export function App() {
       });
       unlistenLiveInterim = await api.onLiveTranscriptInterim((ev) => {
         setLiveInterimText(ev.text);
+        setLiveConfirmedText(ev.confirmed_text ?? "");
+        setLiveTentativeText(ev.tentative_text ?? ev.text);
       });
       unlistenVad = await api.onVadAutoStop(() => {
         if (isRecordingRef.current) {
@@ -604,13 +657,12 @@ export function App() {
       /\b(video|trailer|animation|short film|commercial|cutscene|storyboard|music video|motion graphics|3d animation|2d animation|reel|tiktok|youtube intro|cinematic clip|sora|veo|runway|kling|animatic)\b/i.test(
         combined
       );
-    const hasGameIntent =
-      /\b(combat|game|snappy|parry|melee|boss|enemy|weapon|platformer|fps|rpg|shader|netcode|unreal|unity|godot|roblox|hitstop|gameplay)\b/i.test(
-        combined
-      );
+    const hasGameIntent = hasExplicitGameMakingIntent(combined);
     if (!combined) {
       setVideoBriefDismissed(false);
       setGameBriefDismissed(false);
+      setGameBriefManualOpen(false);
+      setGameBriefOpen(false);
     }
     if (targetMode === "video_production") {
       setVideoBriefOpen(true);
@@ -622,6 +674,8 @@ export function App() {
     }
     if (!hasVideoIntent && hasGameIntent && !gameBriefDismissed) {
       setGameBriefOpen(true);
+    } else if (!hasGameIntent && !gameBriefManualOpen && gameBriefOpen) {
+      setGameBriefOpen(false);
     }
   }, [
     transcript,
@@ -629,6 +683,8 @@ export function App() {
     targetMode,
     videoBriefDismissed,
     gameBriefDismissed,
+    gameBriefManualOpen,
+    gameBriefOpen,
   ]);
 
   const handleDownloadWhisper = useCallback(
@@ -1059,6 +1115,9 @@ export function App() {
                         type="button"
                         onClick={() => {
                           setTranscript("");
+                          setLiveConfirmedText("");
+                          setLiveTentativeText("");
+                          setLastTranscribedDraft(null);
                           setRawTranscriptNote(null);
                           setSpeechRepairs([]);
                           setVoiceCmdActions([]);
@@ -1110,9 +1169,18 @@ export function App() {
                       <span className="text-[#EBEBEB]">{transcript} </span>
                     )}
                     {liveInterimText ? (
-                      <span className="italic text-[var(--ink-2)]">
-                        {liveInterimText}
-                      </span>
+                      <>
+                        {liveConfirmedText && (
+                          <span className="text-[#EBEBEB]">
+                            {liveConfirmedText}{" "}
+                          </span>
+                        )}
+                        {liveTentativeText && (
+                          <span className="italic text-[var(--ink-3)]">
+                            {liveTentativeText}
+                          </span>
+                        )}
+                      </>
                     ) : (
                       <span className="italic text-[var(--ink-3)]">
                         {isRecording
@@ -1287,9 +1355,11 @@ export function App() {
                       onClick={() => {
                         if (gameBriefOpen) {
                           setGameBriefOpen(false);
+                          setGameBriefManualOpen(false);
                           setGameBriefDismissed(true);
                         } else {
                           setGameBriefDismissed(false);
+                          setGameBriefManualOpen(true);
                           setGameBriefOpen(true);
                         }
                       }}
@@ -1344,11 +1414,12 @@ export function App() {
                 gameBriefOpen && (
                   <GameBriefBuilder
                     value={gameBrief}
-                    autoDetected={true}
+                    autoDetected={!gameBriefManualOpen}
                     onChange={setGameBrief}
                     onReset={() => setGameBrief(DEFAULT_GAME_BRIEF)}
                     onCollapse={() => {
                       setGameBriefOpen(false);
+                      setGameBriefManualOpen(false);
                       setGameBriefDismissed(true);
                     }}
                   />

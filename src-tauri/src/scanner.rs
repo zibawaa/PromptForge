@@ -1,14 +1,21 @@
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::Path;
+use std::process::Command;
 use std::sync::OnceLock;
+
+#[cfg(target_os = "windows")]
+use std::os::windows::process::CommandExt;
 
 use chrono::Utc;
 use ignore::WalkBuilder;
 use regex::Regex;
 use uuid::Uuid;
 
-use crate::models::{EngineProfile, KeywordEntry};
+use crate::models::{CoChangeEdge, EngineProfile, FileSignatureSummary, KeywordEntry};
+
+#[cfg(target_os = "windows")]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 const MAX_FILES_SCANNED: usize = 6_000;
 const MAX_FILE_BYTES: u64 = 512 * 1024;
@@ -209,6 +216,15 @@ pub fn scan_directory(root_path: &Path) -> Result<EngineProfile, String> {
     let mut symbol_counts: HashMap<String, usize> = HashMap::new();
     let mut keyword_scores: HashMap<String, (String, u32)> = HashMap::new();
 
+    struct RawFileRecord {
+        rel_path: String,
+        signatures: Vec<String>,
+        defined_symbols: Vec<String>,
+        words: HashSet<String>,
+    }
+    let mut raw_files: Vec<RawFileRecord> = Vec::new();
+    let mut symbol_owners: HashMap<String, Vec<String>> = HashMap::new();
+
     let walker = WalkBuilder::new(root_path)
         .require_git(false)
         .max_depth(Some(10))
@@ -306,6 +322,7 @@ pub fn scan_directory(root_path: &Path) -> Result<EngineProfile, String> {
         let is_shader = SHADER_EXTENSIONS.contains(&ext.as_str());
         let category_default = if is_shader { "shader" } else { "pattern" };
 
+        let mut file_defined_syms: Vec<String> = Vec::new();
         // Extract explicit symbols (classes, structs, enums, traits, cbuffers)
         for cap in symbol_regex().captures_iter(&content) {
             if let Some(sym_match) = cap.get(1) {
@@ -313,8 +330,49 @@ pub fn scan_directory(root_path: &Path) -> Result<EngineProfile, String> {
                 if !stopwords.contains(sym.to_lowercase().as_str()) {
                     *symbol_counts.entry(sym.to_string()).or_insert(0) += 2;
                     bump_keyword(&mut keyword_scores, sym, "symbol", 5);
+                    if !file_defined_syms.iter().any(|s| s == sym) {
+                        file_defined_syms.push(sym.to_string());
+                    }
                 }
             }
+        }
+
+        // Structural signatures & Repo-Map metadata (up to 350 source files)
+        if raw_files.len() < 350 {
+            let rel_path = path
+                .strip_prefix(root_path)
+                .ok()
+                .map(|p| p.to_string_lossy().replace('\\', "/"))
+                .unwrap_or_else(|| path.to_string_lossy().replace('\\', "/"));
+            let signatures = extract_file_signatures(&ext, &content, 8);
+            for sig in &signatures {
+                if let Some(def_name) = extract_primary_ident_from_signature(sig) {
+                    if def_name.len() >= 4
+                        && !stopwords.contains(def_name.to_lowercase().as_str())
+                        && !file_defined_syms.iter().any(|s| s == &def_name)
+                    {
+                        file_defined_syms.push(def_name);
+                    }
+                }
+            }
+            for ds in &file_defined_syms {
+                symbol_owners
+                    .entry(ds.clone())
+                    .or_default()
+                    .push(rel_path.clone());
+            }
+            let file_words: HashSet<String> = content
+                .split(|c: char| !c.is_alphanumeric() && c != '_')
+                .filter(|w| w.len() >= 4)
+                .take(1500)
+                .map(ToString::to_string)
+                .collect();
+            raw_files.push(RawFileRecord {
+                rel_path,
+                signatures,
+                defined_symbols: file_defined_syms,
+                words: file_words,
+            });
         }
 
         // Extract CamelCase identifiers
@@ -421,6 +479,48 @@ pub fn scan_directory(root_path: &Path) -> Result<EngineProfile, String> {
         architecture_notes.push(format!("Key subsystems: {}", preview.join(", ")));
     }
 
+    let (git_churn_map, co_change_edges) = collect_git_churn_and_cochanges(root_path);
+
+    let mut file_summaries: Vec<FileSignatureSummary> = raw_files
+        .into_iter()
+        .map(|rec| {
+            let mut refs = HashSet::new();
+            for word in &rec.words {
+                if let Some(owners) = symbol_owners.get(word) {
+                    for owner in owners {
+                        if owner != &rec.rel_path {
+                            refs.insert(owner.clone());
+                        }
+                    }
+                }
+            }
+            let mut referenced_files: Vec<String> = refs.into_iter().collect();
+            referenced_files.sort();
+            referenced_files.truncate(16);
+
+            let git_churn = git_churn_map
+                .get(&rec.rel_path)
+                .copied()
+                .unwrap_or(0);
+
+            FileSignatureSummary {
+                rel_path: rec.rel_path,
+                signatures: rec.signatures,
+                defined_symbols: rec.defined_symbols.into_iter().take(12).collect(),
+                referenced_files,
+                git_churn,
+            }
+        })
+        .collect();
+
+    file_summaries.sort_by(|a, b| {
+        b.git_churn
+            .cmp(&a.git_churn)
+            .then_with(|| b.signatures.len().cmp(&a.signatures.len()))
+            .then_with(|| a.rel_path.cmp(&b.rel_path))
+    });
+    file_summaries.truncate(250);
+
     Ok(EngineProfile {
         id: Uuid::new_v4().to_string(),
         name: folder_name,
@@ -433,7 +533,277 @@ pub fn scan_directory(root_path: &Path) -> Result<EngineProfile, String> {
         keywords: kw_vec,
         symbols,
         architecture_notes,
+        file_summaries,
+        co_change_edges,
     })
+}
+
+fn sig_line_regex() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(
+            r"^\s*(?:pub(?:\([^)]*\))?\s+(?:async\s+)?(?:unsafe\s+)?(?:fn|struct|enum|trait|mod)|(?:async\s+)?fn|export\s+(?:default\s+)?(?:async\s+)?(?:function|class|interface|type)|(?:public|private|protected|internal|static|virtual|override|async|\s)*(?:class|struct|enum|trait|interface|cbuffer|void|bool|int|float|double|def|func|function)\s+[A-Za-z_][A-Za-z0-9_:<>*&\s]*\(?|\[numthreads\([^\)]+\)\])",
+        )
+        .unwrap()
+    })
+}
+
+fn extract_file_signatures(_ext: &str, content: &str, max_sigs: usize) -> Vec<String> {
+    let mut out = Vec::new();
+    for line in content.lines().take(500) {
+        let t = line.trim();
+        if t.len() < 6 || t.len() > 140 || t.starts_with("//") || t.starts_with('#') || t.starts_with("/*") {
+            continue;
+        }
+        if sig_line_regex().is_match(t) {
+            let cleaned = t
+                .trim_end_matches('{')
+                .trim_end_matches(';')
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ");
+            if !cleaned.is_empty() && !out.iter().any(|s: &String| s == &cleaned) {
+                out.push(cleaned);
+                if out.len() >= max_sigs {
+                    break;
+                }
+            }
+        }
+    }
+    out
+}
+
+fn extract_primary_ident_from_signature(sig: &str) -> Option<String> {
+    let before_paren = sig.split('(').next().unwrap_or(sig);
+    let last_tok = before_paren
+        .split(|c: char| !c.is_alphanumeric() && c != '_')
+        .rfind(|t| t.len() >= 3)?;
+    Some(last_tok.to_string())
+}
+
+fn collect_git_churn_and_cochanges(
+    root_path: &Path,
+) -> (HashMap<String, u32>, Vec<CoChangeEdge>) {
+    let mut churn: HashMap<String, u32> = HashMap::new();
+    let mut pair_weights: HashMap<(String, String), u32> = HashMap::new();
+
+    let mut cmd = Command::new("git");
+    cmd.args([
+        "-C",
+        &root_path.to_string_lossy(),
+        "log",
+        "--name-only",
+        "-n",
+        "100",
+        "--pretty=format:---",
+    ]);
+    #[cfg(target_os = "windows")]
+    cmd.creation_flags(CREATE_NO_WINDOW);
+
+    let Ok(output) = cmd.output() else {
+        return (churn, Vec::new());
+    };
+    if !output.status.success() {
+        return (churn, Vec::new());
+    }
+
+    let text = String::from_utf8_lossy(&output.stdout);
+    let mut commit_files: Vec<String> = Vec::new();
+
+    let flush_commit = |files: &mut Vec<String>,
+                        churn_map: &mut HashMap<String, u32>,
+                        pairs: &mut HashMap<(String, String), u32>| {
+        files.sort();
+        files.dedup();
+        for f in files.iter() {
+            *churn_map.entry(f.clone()).or_insert(0) += 1;
+        }
+        // Skip giant merge/init commits (> 18 files) so co-change reflects real coupling
+        if files.len() >= 2 && files.len() <= 18 {
+            for i in 0..files.len() {
+                for j in (i + 1)..files.len() {
+                    let key = (files[i].clone(), files[j].clone());
+                    *pairs.entry(key).or_insert(0) += 1;
+                }
+            }
+        }
+        files.clear();
+    };
+
+    for raw_line in text.lines() {
+        let t = raw_line.trim();
+        if t == "---" {
+            flush_commit(&mut commit_files, &mut churn, &mut pair_weights);
+            continue;
+        }
+        if !t.is_empty() {
+            commit_files.push(t.replace('\\', "/"));
+        }
+    }
+    flush_commit(&mut commit_files, &mut churn, &mut pair_weights);
+
+    let mut edges: Vec<CoChangeEdge> = pair_weights
+        .into_iter()
+        .map(|((file_a, file_b), weight)| CoChangeEdge {
+            file_a,
+            file_b,
+            weight,
+        })
+        .collect();
+    edges.sort_by(|a, b| b.weight.cmp(&a.weight).then_with(|| a.file_a.cmp(&b.file_a)));
+    edges.truncate(200);
+    (churn, edges)
+}
+
+/// Builds a compact Aider-style elided structural Repo Map ranked by Personalized PageRank
+/// over cross-file symbol reference edges + git co-change temporal coupling edges.
+pub fn build_repo_map(
+    profile: &EngineProfile,
+    query_text: &str,
+    max_chars: usize,
+) -> Vec<String> {
+    if profile.file_summaries.is_empty() || max_chars < 60 {
+        return Vec::new();
+    }
+
+    let n = profile.file_summaries.len();
+    let idx_by_path: HashMap<&str, usize> = profile
+        .file_summaries
+        .iter()
+        .enumerate()
+        .map(|(i, fs)| (fs.rel_path.as_str(), i))
+        .collect();
+
+    let query_tokens: Vec<String> = query_text
+        .to_lowercase()
+        .split(|c: char| !c.is_alphanumeric() && c != '_')
+        .filter(|t| t.len() >= 3)
+        .map(ToString::to_string)
+        .collect();
+
+    // Personalization vector seeded by query matches + git churn prior
+    let mut pers = vec![0.1f64; n];
+    for (i, fs) in profile.file_summaries.iter().enumerate() {
+        let mut p = 0.1 + (fs.git_churn.min(20) as f64) * 0.05;
+        let path_l = fs.rel_path.to_lowercase();
+        let sym_blob = fs.defined_symbols.join(" ").to_lowercase();
+        let sig_blob = fs.signatures.join(" ").to_lowercase();
+        for tok in &query_tokens {
+            if path_l.contains(tok) {
+                p += 3.0;
+            }
+            if sym_blob.contains(tok) {
+                p += 4.5;
+            }
+            if sig_blob.contains(tok) {
+                p += 2.0;
+            }
+        }
+        pers[i] = p;
+    }
+    let pers_sum: f64 = pers.iter().sum::<f64>().max(1e-9);
+    for p in &mut pers {
+        *p /= pers_sum;
+    }
+
+    // Build weighted directed/undirected adjacency list (references + co-change edges)
+    let mut out_edges: Vec<Vec<(usize, f64)>> = vec![Vec::new(); n];
+    for (u, fs) in profile.file_summaries.iter().enumerate() {
+        for r in &fs.referenced_files {
+            if let Some(&v) = idx_by_path.get(r.as_str()) {
+                if u != v {
+                    out_edges[u].push((v, 2.0));
+                    out_edges[v].push((u, 0.8)); // bidirectional boost for callers
+                }
+            }
+        }
+    }
+    for edge in &profile.co_change_edges {
+        if let (Some(&u), Some(&v)) = (
+            idx_by_path.get(edge.file_a.as_str()),
+            idx_by_path.get(edge.file_b.as_str()),
+        ) {
+            if u != v {
+                let w = (edge.weight.min(10) as f64) * 0.7;
+                out_edges[u].push((v, w));
+                out_edges[v].push((u, w));
+            }
+        }
+    }
+
+    let out_weight_sum: Vec<f64> = out_edges
+        .iter()
+        .map(|adj| adj.iter().map(|(_, w)| *w).sum::<f64>())
+        .collect();
+
+    // 12 iterations of Personalized PageRank (alpha = 0.85)
+    let alpha = 0.85f64;
+    let mut rank = pers.clone();
+    for _ in 0..12 {
+        let mut next = vec![0.0f64; n];
+        let mut dangling_mass = 0.0f64;
+        for u in 0..n {
+            if out_weight_sum[u] <= 0.0 {
+                dangling_mass += rank[u];
+                continue;
+            }
+            let contrib = alpha * rank[u] / out_weight_sum[u];
+            for &(v, w) in &out_edges[u] {
+                next[v] += contrib * w;
+            }
+        }
+        for i in 0..n {
+            next[i] += ((1.0 - alpha) + alpha * dangling_mass) * pers[i];
+        }
+        rank = next;
+    }
+
+    let mut order: Vec<usize> = (0..n).collect();
+    order.sort_by(|&a, &b| {
+        rank[b]
+            .partial_cmp(&rank[a])
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then_with(|| profile.file_summaries[a].rel_path.cmp(&profile.file_summaries[b].rel_path))
+    });
+
+    let mut lines = Vec::new();
+    let mut used_chars = 0usize;
+    for idx in order {
+        let fs = &profile.file_summaries[idx];
+        let sig_preview = if fs.signatures.is_empty() {
+            fs.defined_symbols
+                .iter()
+                .take(4)
+                .cloned()
+                .collect::<Vec<_>>()
+                .join(", ")
+        } else {
+            fs.signatures
+                .iter()
+                .take(3)
+                .cloned()
+                .collect::<Vec<_>>()
+                .join(" | ")
+        };
+        if sig_preview.is_empty() {
+            continue;
+        }
+        let churn_tag = if fs.git_churn > 0 {
+            format!(" (churn:{})", fs.git_churn)
+        } else {
+            String::new()
+        };
+        let line = format!("{}{churn_tag}: {sig_preview}", fs.rel_path);
+        if used_chars + line.len() + 4 > max_chars && !lines.is_empty() {
+            break;
+        }
+        used_chars += line.len() + 3;
+        lines.push(line);
+        if lines.len() >= 14 {
+            break;
+        }
+    }
+    lines
 }
 
 fn bump_keyword(
@@ -612,5 +982,12 @@ void DeferredLightingCS() { /* async_compute brdf */ }
             .keywords
             .iter()
             .any(|k| k.term.contains("async compute") || k.term.contains("shadow cascade")));
+
+        assert!(!profile.file_summaries.is_empty());
+        let map_lines = build_repo_map(&profile, "parry input buffering combat controller", 1200);
+        assert!(!map_lines.is_empty());
+        assert!(map_lines
+            .iter()
+            .any(|l| l.contains("ParryStateMachine.cs") && l.contains("ParryWindowController")));
     }
 }

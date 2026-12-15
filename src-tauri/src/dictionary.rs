@@ -1,6 +1,7 @@
 use std::collections::HashSet;
 
 use crate::models::{DictionaryMatch, EngineProfile};
+use crate::phonetic;
 
 pub struct DictEntry {
     pub id: &'static str,
@@ -1356,6 +1357,17 @@ pub fn match_spoken_words(
                             best_token = ng.clone();
                             best_kind = "fuzzy";
                         }
+                    } else {
+                        let (ng_p1, _) = phonetic::phrase_phonetic_key(ng);
+                        let (tr_p1, _) = phonetic::phrase_phonetic_key(&trig_lower);
+                        if ng_p1.len() >= 5 && ng_p1 == tr_p1 && sim >= 0.52 {
+                            let score = 24 + (sim * 25.0).round() as u32;
+                            if score > best_score {
+                                best_score = score;
+                                best_token = ng.clone();
+                                best_kind = "fuzzy";
+                            }
+                        }
                     }
                 }
             }
@@ -1637,6 +1649,7 @@ mod tests {
                 "ParryWindowController".to_string(),
             ],
             architecture_notes: Vec::new(),
+            ..Default::default()
         };
 
         assert_eq!(split_identifier_words("UShadowCascadePass"), "shadow cascade pass");

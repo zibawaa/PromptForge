@@ -755,12 +755,12 @@
             INSTALLER: <span id="meta-filename" class="meta-val">PromptForge_0.1.0_x64-setup.exe</span>
           </div>
           <div>
-            SIZE: <span id="meta-size" class="meta-val tabular">5.24 MiB</span>
+            SIZE: <span id="meta-size" class="meta-val tabular">5.76 MiB</span>
           </div>
           <div style="display: flex; align-items: center; gap: 8px">
             <span>
               SHA-256:
-              <span id="meta-sha" class="meta-val mono">0eb929e925075a0605d91cd5cdaffe0205eb331f9dc849075418c9ba86f367d3</span>
+              <span id="meta-sha" class="meta-val mono">9380b69e822f2e38c6b3dbf436aa4bdcd858351beeb8f258bc8b0cab3412337a</span>
             </span>
             <button id="copy-sha-btn" type="button" class="copy-btn">
               COPY SHA-256
@@ -847,12 +847,13 @@
               <div class="card-icon">
                 <img src="assets/icons/studio.png" alt="" />
               </div>
-              <div class="card-title">01 OFFLINE WHISPER &amp; DSP</div>
+              <div class="card-title">01 RNNOISE WHISPER &amp; LOCALAGREEMENT-2</div>
             </div>
             <p>
-              Built-in Candle Whisper speech recognition streams live italic
-              words as you speak—with hum filtering, noise-gate suppression,
-              self-monitoring sidetone, and 1.8s silence auto-stop.
+              Pure-Rust Xiph RNNoise neural denoiser + VAD feeds Candle Whisper
+              with live vocabulary biasing (<code>initial_prompt</code>),
+              flicker-free <code>LocalAgreement-2</code> captions, and gzip
+              hallucination suppression.
             </p>
           </article>
 
@@ -876,12 +877,13 @@
               <div class="card-icon">
                 <img src="assets/icons/dictionary.png" alt="" />
               </div>
-              <div class="card-title">03 LEXICON &amp; POPUP QUESTIONS</div>
+              <div class="card-title">03 PHONETICS &amp; COMPLETENESS RUBRIC</div>
             </div>
             <p>
-              Deduplicates speech repeats, underlines weak words inline with
-              precision alternatives, and asks contextual questions like
-              <em>&ldquo;Do you mean Global Illumination (GI)?&rdquo;</em>
+              Recovers mangled jargon via Double Metaphone + SymSpell, flags
+              missing engineering slots (<code>SPEC COMPLETENESS</code>), and
+              asks targeted questions (<em>&ldquo;Global Illumination?&rdquo;</em>)
+              only when genuinely applicable.
             </p>
           </article>
 
@@ -890,17 +892,13 @@
               <div class="card-icon">
                 <img src="assets/icons/engine.png" alt="" />
               </div>
-              <div class="card-title">04 ENGINE SCANNER &amp; AUTO-SKILLS</div>
+              <div class="card-title">04 PAGERANK REPO MAP &amp; AUTO-SKILLS</div>
             </div>
             <p>
-              Scans any local game engine or codebase (respecting
-              <code>.gitignore</code>), injects real symbols, and automatically
-              evaluates all 44 skills from <code>cursor/plugins</code> on every
-              run (<code>architect</code>, <code>statechart</code>,
-              <code>tdd</code>, <code>verify-this</code>,
-              <code>thermo-nuclear-review</code>,
-              <code>principle-the-algorithm</code>) with an inspected
-              applicability trace.
+              Extracts codebase signatures, git co-change coupling, and a
+              Personalized PageRank Repo Map—then evaluates all 44 skills from
+              <code>cursor/plugins</code> on every run plus adversarial
+              edge-case checks and U-shaped attention placement.
             </p>
           </article>
 
@@ -923,12 +921,12 @@
               <div class="card-icon">
                 <img src="assets/icons/hub.png" alt="" />
               </div>
-              <div class="card-title">06 COMMUNITY HUB &amp; MEMORY</div>
+              <div class="card-title">06 EDIT-DIFF &amp; BANDIT MEMORY</div>
             </div>
             <p>
-              Learns from accepted terms, speech repairs, copies, and prompt
-              outcomes—syncing crowd-tested wording improvements across the
-              built-in PromptForge Community Hub.
+              Mines edits made before copying, ranks skills and terms via
+              contextual Beta-bandit scoring, and syncs verified repairs across
+              the built-in PromptForge Community Hub.
             </p>
           </article>
         </div>

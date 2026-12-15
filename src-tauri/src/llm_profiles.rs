@@ -128,7 +128,16 @@ fn format_video_for_target_ai(
             });
             out
         }
-        _ => blocks,
+        _ => blocks
+            .into_iter()
+            .map(|mut b| {
+                if b.id == "antipatterns" && b.enabled && !b.content.trim().is_empty() {
+                    let body = rewrite_affirmative_constraints(&b.content);
+                    b.content = format!("## Constraints & Affirmative Guardrails\n{body}");
+                }
+                b
+            })
+            .collect(),
     }
 }
 
@@ -144,7 +153,7 @@ pub fn format_blocks_for_target_ai(
     }
 
     match ai.as_str() {
-        // Anthropic Claude: semantic XML tags isolating role, context, objective, requirements, constraints, verification
+        // Anthropic Claude: semantic XML tags + positive constraint framing
         "claude" => blocks
             .into_iter()
             .filter(|b| b.enabled && !b.content.trim().is_empty())
@@ -159,7 +168,11 @@ pub fn format_blocks_for_target_ai(
                     "proof" => "verification",
                     other => other,
                 };
-                let body = strip_leading_heading(&b.content);
+                let body = if b.id == "antipatterns" {
+                    rewrite_affirmative_constraints(&b.content)
+                } else {
+                    strip_leading_heading(&b.content)
+                };
                 b.content = format!("<{tag}>\n{body}\n</{tag}>");
                 b
             })
@@ -363,7 +376,11 @@ pub fn format_blocks_for_target_ai(
                 });
             }
             let mut tail_parts = Vec::new();
-            if let Some(a) = find_block_body(&blocks, "antipatterns") {
+            if let Some(a) = blocks
+                .iter()
+                .find(|b| b.id == "antipatterns" && b.enabled && !b.content.trim().is_empty())
+                .map(|b| rewrite_affirmative_constraints(&b.content))
+            {
                 tail_parts.push(a);
             }
             if let Some(p) = find_block_body(&blocks, "proof") {
@@ -419,7 +436,11 @@ pub fn format_blocks_for_target_ai(
                 });
             }
 
-            if let Some(a) = find_block_body(&blocks, "antipatterns") {
+            if let Some(a) = blocks
+                .iter()
+                .find(|b| b.id == "antipatterns" && b.enabled && !b.content.trim().is_empty())
+                .map(|b| rewrite_affirmative_constraints(&b.content))
+            {
                 out.push(PromptBlock {
                     id: "antipatterns".to_string(),
                     index: "03".to_string(),
@@ -442,7 +463,16 @@ pub fn format_blocks_for_target_ai(
             out
         }
 
-        _ => blocks,
+        _ => blocks
+            .into_iter()
+            .map(|mut b| {
+                if b.id == "antipatterns" && b.enabled && !b.content.trim().is_empty() {
+                    let body = rewrite_affirmative_constraints(&b.content);
+                    b.content = format!("## Constraints & Affirmative Guardrails\n{body}");
+                }
+                b
+            })
+            .collect(),
     }
 }
 

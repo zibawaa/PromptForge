@@ -7,6 +7,7 @@ mod hub;
 mod llm_profiles;
 mod memory;
 mod models;
+mod phonetic;
 mod pipeline;
 mod precision;
 mod pstack;
@@ -151,6 +152,7 @@ async fn start_recording(
     app: AppHandle,
     state: State<'_, AppState>,
     device_name: Option<String>,
+    engine_profile_id: Option<String>,
 ) -> Result<(), String> {
     // Bump generation upfront so any previously running preview loop exits immediately.
     state.live_stt_gen.fetch_add(1, Ordering::SeqCst);
@@ -166,6 +168,20 @@ async fn start_recording(
             "Please accept the PromptForge Terms & Conditions before recording.".to_string(),
         );
     }
+
+    let profiles = storage::load_engine_profiles();
+    let active_profile = engine_profile_id
+        .as_deref()
+        .and_then(|id| profiles.iter().find(|p| p.id == id))
+        .or_else(|| profiles.first());
+    let mem = storage::load_memory();
+    let learned_terms: Vec<String> = mem
+        .phrase_pairs
+        .iter()
+        .take(16)
+        .map(|p| p.replacement.clone())
+        .collect();
+    let initial_prompt = stt::build_whisper_initial_prompt(active_profile, &learned_terms);
 
     let mic = device_name.or_else(|| settings.selected_mic.clone());
     let sound_enabled = settings.sound_effects_enabled;
@@ -188,6 +204,7 @@ async fn start_recording(
     tauri::async_runtime::spawn(async move {
         let mut last_sample_len: usize = 0;
         let last_emitted = Arc::new(Mutex::new(String::new()));
+        let agreement = Arc::new(Mutex::new(stt::LocalAgreementTracker::default()));
 
         while gen_counter.load(Ordering::SeqCst) == session_id {
             tokio::time::sleep(Duration::from_millis(450)).await;
@@ -224,15 +241,18 @@ async fn start_recording(
             let pcm_len_for_preview = pcm.len();
             let w_clone = whisper.clone();
             let s_clone = settings.clone();
+            let prompt_clone = initial_prompt.clone();
             let gen_for_cancel = gen_counter.clone();
             let gen_for_emit = gen_counter.clone();
             let app_for_emit = app_clone.clone();
             let last_emitted_cb = last_emitted.clone();
+            let agreement_cb = agreement.clone();
 
             let preview_res = tauri::async_runtime::spawn_blocking(move || {
                 w_clone.transcribe_preview_nonblocking(
                     &s_clone,
                     &pcm,
+                    Some(&prompt_clone),
                     move || gen_for_cancel.load(Ordering::SeqCst) != session_id,
                     move |partial| {
                         if gen_for_emit.load(Ordering::SeqCst) != session_id {
@@ -242,11 +262,20 @@ async fn start_recording(
                         if trimmed.is_empty() {
                             return;
                         }
+                        let (confirmed_text, tentative_text) = agreement_cb
+                            .lock()
+                            .map(|mut ag| ag.update(trimmed))
+                            .unwrap_or_else(|_| (String::new(), trimmed.to_string()));
+                        let full = [confirmed_text.as_str(), tentative_text.as_str()]
+                            .into_iter()
+                            .filter(|s| !s.is_empty())
+                            .collect::<Vec<_>>()
+                            .join(" ");
                         let changed = last_emitted_cb
                             .lock()
                             .map(|mut prev| {
-                                if prev.as_str() != trimmed {
-                                    *prev = trimmed.to_string();
+                                if prev.as_str() != full {
+                                    *prev = full.clone();
                                     true
                                 } else {
                                     false
@@ -257,7 +286,9 @@ async fn start_recording(
                             let _ = app_for_emit.emit(
                                 "live-transcript-interim",
                                 LiveTranscriptEvent {
-                                    text: trimmed.to_string(),
+                                    text: full,
+                                    confirmed_text,
+                                    tentative_text,
                                 },
                             );
                         }
@@ -277,12 +308,24 @@ async fn start_recording(
             }
             if let Some(text) = preview_res {
                 let trimmed = text.trim().to_string();
-                let changed = !trimmed.is_empty()
+                if trimmed.is_empty() {
+                    continue;
+                }
+                let (confirmed_text, tentative_text) = agreement
+                    .lock()
+                    .map(|mut ag| ag.update(&trimmed))
+                    .unwrap_or_else(|_| (String::new(), trimmed.clone()));
+                let full = [confirmed_text.as_str(), tentative_text.as_str()]
+                    .into_iter()
+                    .filter(|s| !s.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                let changed = !full.is_empty()
                     && last_emitted
                         .lock()
                         .map(|mut prev| {
-                            if *prev != trimmed {
-                                *prev = trimmed.clone();
+                            if *prev != full {
+                                *prev = full.clone();
                                 true
                             } else {
                                 false
@@ -292,7 +335,11 @@ async fn start_recording(
                 if changed {
                     let _ = app_clone.emit(
                         "live-transcript-interim",
-                        LiveTranscriptEvent { text: trimmed },
+                        LiveTranscriptEvent {
+                            text: full,
+                            confirmed_text,
+                            tentative_text,
+                        },
                     );
                 }
             }
@@ -425,29 +472,45 @@ async fn stop_recording_and_transcribe(
 
     sounds::play_cue_async("stop", settings.sound_effects_enabled);
 
+    let profiles = storage::load_engine_profiles();
+    let active_profile_for_stt = engine_profile_id
+        .as_deref()
+        .and_then(|id| profiles.iter().find(|p| p.id == id))
+        .or_else(|| profiles.first());
+    let mem_for_stt = storage::load_memory();
+    let learned_terms: Vec<String> = mem_for_stt
+        .phrase_pairs
+        .iter()
+        .take(16)
+        .map(|p| p.replacement.clone())
+        .collect();
+    let initial_prompt = stt::build_whisper_initial_prompt(active_profile_for_stt, &learned_terms);
+
     let whisper = state.whisper.clone();
     let duration_secs = captured.duration_secs;
     let auto_repair = settings.auto_repair_speech;
     let transcript_res = tauri::async_runtime::spawn_blocking(move || {
-        whisper.transcribe_local(&settings, &captured.samples_16khz, &captured.wav_bytes)
+        whisper.transcribe_local(
+            &settings,
+            &captured.samples_16khz,
+            &captured.wav_bytes,
+            Some(&initial_prompt),
+        )
     })
     .await
     .map_err(|e| format!("Whisper inference task failed: {e}"))?;
 
     let _ = app.emit(
         "live-transcript-interim",
-        LiveTranscriptEvent {
-            text: String::new(),
-        },
+        LiveTranscriptEvent::default(),
     );
     let raw_transcript = transcript_res?;
 
-    let profiles = storage::load_engine_profiles();
     let active_profile = engine_profile_id
         .as_deref()
         .and_then(|id| profiles.iter().find(|p| p.id == id));
     let shorthands = storage::load_shorthands();
-    let mem = storage::load_memory();
+    let mem = mem_for_stt;
 
     let repair_res = if auto_repair {
         repair::repair_spoken_text_with_memory(
@@ -845,6 +908,40 @@ fn record_prompt_copied(
     keywords_used: Vec<String>,
 ) -> Result<MemoryStore, String> {
     memory::record_prompt_copied(&domain, &skills_used, &keywords_used)
+}
+
+#[tauri::command]
+fn learn_from_user_edit(
+    state: State<'_, AppState>,
+    before: String,
+    after: String,
+    domain: String,
+) -> Result<(MemoryStore, usize), String> {
+    let before_pairs = memory::extract_edit_diff_pairs(&before, &after);
+    let (store, count) = memory::learn_from_user_edit(&before, &after, &domain)?;
+    if count > 0 {
+        if let Ok(guard) = state.settings.lock() {
+            if guard.terms_accepted {
+                let url = guard.hub_url.clone();
+                let key = guard.hub_anon_key.clone();
+                let dom = domain.clone();
+                tauri::async_runtime::spawn(async move {
+                    for (orig, rep) in before_pairs.into_iter().take(4) {
+                        let _ = hub::push_single_learning(
+                            &url,
+                            &key,
+                            "user_edit",
+                            &orig,
+                            &rep,
+                            &dom,
+                        )
+                        .await;
+                    }
+                });
+            }
+        }
+    }
+    Ok((store, count))
 }
 
 fn hub_creds(state: &State<'_, AppState>) -> Result<AppSettings, String> {
@@ -1277,6 +1374,7 @@ pub fn run() {
             record_precision_pick,
             record_prompt_feedback,
             record_prompt_copied,
+            learn_from_user_edit,
             test_hub_connection,
             fetch_hub_prompts,
             publish_to_hub,

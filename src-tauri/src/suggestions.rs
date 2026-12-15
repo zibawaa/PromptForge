@@ -274,18 +274,27 @@ pub fn generate_suggestions_with_memory(
         }
     }
 
-    // 4. Game & Engine Context Questions: ask what game, engine/language, and core features when missing
-    let primary_is_game_systems = matches!(
+    // 4. Game & Engine Context Questions: trigger ONLY on explicit game-making intent (not porting/emulating existing games or pure shader/lighting requests)
+    let primary_is_game_combat = matches!(
         domain_ids.first().copied(),
         Some("game_combat" | "engine_systems")
     );
-    let has_gameplay_terms = [
-        "combat", "snappy", "parry", "melee", "boss", "enemy", "gameplay",
-        "weapon", "platformer", "rpg", "fps", "movement", "parkour", "grapple",
-    ]
-    .iter()
-    .any(|kw| lower.contains(kw));
-    let is_game_intent = !is_video_intent && (primary_is_game_systems || has_gameplay_terms);
+    let is_explicit_game_making = primary_is_game_combat && is_explicit_game_making_intent(&lower);
+    let is_game_intent = !is_video_intent
+        && (is_explicit_game_making
+            || [
+                "game design",
+                "make a game",
+                "making a game",
+                "build a game",
+                "building a game",
+                "create a game",
+                "creating a game",
+                "develop a game",
+                "developing a game",
+            ]
+            .iter()
+            .any(|p| lower.contains(p)));
 
     if is_game_intent {
         let has_any = |terms: &[&str]| terms.iter().any(|t| lower.contains(t));
@@ -366,6 +375,81 @@ pub fn generate_suggestions_with_memory(
     ranked.into_iter().take(4).map(|(_, _, s)| s).collect()
 }
 
+fn is_explicit_game_making_intent(lower: &str) -> bool {
+    let explicit_phrase = [
+        "game design",
+        "my game",
+        "our game",
+        "the game we're making",
+        "the game we are making",
+        "make a game",
+        "making a game",
+        "build a game",
+        "building a game",
+        "create a game",
+        "creating a game",
+        "develop a game",
+        "developing a game",
+        "game dev",
+        "gamedev",
+    ]
+    .iter()
+    .any(|p| lower.contains(p));
+
+    if explicit_phrase {
+        return true;
+    }
+
+    let excluded_non_making = [
+        "pc port",
+        "xbox",
+        "playstation",
+        "ps5",
+        "ps4",
+        "switch",
+        "nintendo",
+        "emulator",
+        "emulation",
+        "recompil",
+        "decompil",
+        "modding",
+        "fps unlock",
+        "upscal",
+        "optimize the rust code",
+        "rust port",
+    ]
+    .iter()
+    .any(|p| lower.contains(p));
+
+    if excluded_non_making {
+        return false;
+    }
+
+    let mechanic_signals = [
+        "game mechanic",
+        "gameplay mechanic",
+        "combat system",
+        "melee combat",
+        "boss fight",
+        "skill tree",
+        "character controller",
+        "level design",
+        "game loop",
+        "gameplay loop",
+        "hitstop",
+        "parry system",
+        "parrying system",
+        "soulslike",
+        "metroidvania",
+        "roguelike",
+        "platformer",
+    ]
+    .iter()
+    .any(|p| lower.contains(p));
+
+    mechanic_signals || (lower.contains("combat") && lower.contains("snappy"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -427,5 +511,21 @@ mod tests {
         assert!(sugs.iter().any(|s| s.id == "game_what_game"));
         assert!(sugs.iter().any(|s| s.id == "game_engine_stack"));
         assert!(sugs.iter().any(|s| s.id == "game_core_features"));
+    }
+
+    #[test]
+    fn does_not_trigger_game_design_questions_for_xbox_pc_port_optimization() {
+        let sugs = generate_suggestions_with_memory(
+            "We need to get xbox game to pc port to 60 fps, optimize the rust code for our pc",
+            None,
+            &[],
+            &[],
+            &MemoryStore::default(),
+        );
+        assert!(
+            !sugs.iter().any(|s| s.category == "game_context"),
+            "Unexpected game_context suggestions: {:?}",
+            sugs
+        );
     }
 }

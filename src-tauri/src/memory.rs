@@ -1,7 +1,53 @@
 use chrono::Utc;
 
-use crate::models::{LearnedPhrasePair, MemoryStore, SkillMemory, TermMemory};
+use crate::models::{BanditArm, LearnedPhrasePair, MemoryStore, SkillMemory, TermMemory};
 use crate::storage;
+
+fn upsert_bandit_arm<'a>(
+    mem: &'a mut MemoryStore,
+    key: &str,
+    domain: &str,
+) -> &'a mut BanditArm {
+    let clean_key = key.trim();
+    let clean_dom = if domain.trim().is_empty() {
+        "general"
+    } else {
+        domain.trim()
+    };
+    if let Some(idx) = mem.bandit_arms.iter().position(|a| {
+        a.key.eq_ignore_ascii_case(clean_key) && a.domain.eq_ignore_ascii_case(clean_dom)
+    }) {
+        return &mut mem.bandit_arms[idx];
+    }
+    mem.bandit_arms.push(BanditArm {
+        key: clean_key.to_string(),
+        domain: clean_dom.to_string(),
+        alpha: 1.0,
+        beta: 1.0,
+    });
+    let last = mem.bandit_arms.len() - 1;
+    &mut mem.bandit_arms[last]
+}
+
+fn bandit_posterior_delta(mem: &MemoryStore, key: &str) -> i32 {
+    let clean = key.trim();
+    let mut sum_delta = 0.0f32;
+    let mut count = 0usize;
+    for arm in &mem.bandit_arms {
+        if arm.key.eq_ignore_ascii_case(clean) {
+            let total = (arm.alpha + arm.beta).max(2.0);
+            let mean = arm.alpha / total;
+            let evidence = (total - 2.0).min(12.0) / 12.0;
+            sum_delta += (mean - 0.5) * 24.0 * (0.35 + 0.65 * evidence);
+            count += 1;
+        }
+    }
+    if count == 0 {
+        0
+    } else {
+        (sum_delta / count as f32).round() as i32
+    }
+}
 
 fn upsert_term_in<'a>(mem: &'a mut MemoryStore, term: &str, domain: &str) -> &'a mut TermMemory {
     let clean = term.trim();
@@ -113,6 +159,13 @@ pub fn record_suggestion_feedback_in(
     } else {
         entry.dismissed = entry.dismissed.saturating_add(1);
     }
+    let arm_key = format!("term:{}", term.trim().to_lowercase());
+    let arm = upsert_bandit_arm(mem, &arm_key, domain);
+    if accepted {
+        arm.alpha += 1.0;
+    } else {
+        arm.beta += 1.25;
+    }
 }
 
 pub fn record_precision_pick_in(
@@ -153,6 +206,13 @@ pub fn record_prompt_outcome_in(
         } else {
             s.negative = s.negative.saturating_add(1);
         }
+        let arm_key = format!("skill:{}", skill.trim().to_lowercase());
+        let arm = upsert_bandit_arm(mem, &arm_key, domain);
+        if worked_well {
+            arm.alpha += 1.0;
+        } else {
+            arm.beta += 1.0;
+        }
     }
     if worked_well {
         for kw in keywords_used.iter().take(12) {
@@ -161,6 +221,9 @@ pub fn record_prompt_outcome_in(
             }
             let t = upsert_term_in(mem, kw, domain);
             t.positive_outcomes = t.positive_outcomes.saturating_add(1);
+            let arm_key = format!("term:{}", kw.trim().to_lowercase());
+            let arm = upsert_bandit_arm(mem, &arm_key, domain);
+            arm.alpha += 0.6;
         }
     }
 }
@@ -178,6 +241,8 @@ pub fn record_prompt_copied_in(
         }
         let s = upsert_skill_in(mem, skill);
         s.positive = s.positive.saturating_add(1);
+        let arm_key = format!("skill:{}", skill.trim().to_lowercase());
+        upsert_bandit_arm(mem, &arm_key, domain).alpha += 0.4;
     }
     for kw in keywords_used.iter().take(10) {
         if kw.trim().is_empty() {
@@ -185,6 +250,8 @@ pub fn record_prompt_copied_in(
         }
         let t = upsert_term_in(mem, kw, domain);
         t.copies = t.copies.saturating_add(1);
+        let arm_key = format!("term:{}", kw.trim().to_lowercase());
+        upsert_bandit_arm(mem, &arm_key, domain).alpha += 0.4;
     }
 }
 
@@ -325,6 +392,119 @@ pub fn reset_memory() -> Result<MemoryStore, String> {
     Ok(fresh)
 }
 
+/// Extracts compact 1..=3 word replacement diffs between `before` and `after` strings
+/// (passive Edit-Diff Mining when user edits transcripts or forged prompts before Copy).
+pub fn extract_edit_diff_pairs(before: &str, after: &str) -> Vec<(String, String)> {
+    let w_before: Vec<&str> = before.split_whitespace().collect();
+    let w_after: Vec<&str> = after.split_whitespace().collect();
+    if w_before.is_empty() || w_after.is_empty() || w_before == w_after {
+        return Vec::new();
+    }
+
+    let n = w_before.len();
+    let m = w_after.len();
+    // Guard memory/time for huge prompts by slicing aligned lines when multiline
+    if n > 280 || m > 280 {
+        let mut line_pairs = Vec::new();
+        for (la, lb) in before.lines().zip(after.lines()) {
+            if la.trim() != lb.trim() {
+                line_pairs.extend(extract_edit_diff_pairs(la, lb));
+            }
+            if line_pairs.len() >= 8 {
+                break;
+            }
+        }
+        return line_pairs;
+    }
+
+    let mut dp = vec![vec![0usize; m + 1]; n + 1];
+    for i in (0..n).rev() {
+        for j in (0..m).rev() {
+            dp[i][j] = if w_before[i] == w_after[j] {
+                dp[i + 1][j + 1] + 1
+            } else {
+                dp[i + 1][j].max(dp[i][j + 1])
+            };
+        }
+    }
+
+    let mut pairs = Vec::new();
+    let mut acc_orig: Vec<&str> = Vec::new();
+    let mut acc_rep: Vec<&str> = Vec::new();
+    let flush_pair = |orig_v: &mut Vec<&str>,
+                      rep_v: &mut Vec<&str>,
+                      out: &mut Vec<(String, String)>| {
+        if !orig_v.is_empty()
+            && !rep_v.is_empty()
+            && orig_v.len() <= 3
+            && rep_v.len() <= 3
+        {
+            let orig = orig_v
+                .join(" ")
+                .trim_matches(|c: char| !c.is_alphanumeric() && c != '-' && c != '_')
+                .to_string();
+            let rep = rep_v
+                .join(" ")
+                .trim_matches(|c: char| !c.is_alphanumeric() && c != '-' && c != '_')
+                .to_string();
+            if orig.len() >= 2 && rep.len() >= 2 && !orig.eq_ignore_ascii_case(&rep) {
+                out.push((orig, rep));
+            }
+        }
+        orig_v.clear();
+        rep_v.clear();
+    };
+
+    let mut i = 0usize;
+    let mut j = 0usize;
+    while i < n || j < m {
+        if i < n && j < m && w_before[i] == w_after[j] {
+            flush_pair(&mut acc_orig, &mut acc_rep, &mut pairs);
+            i += 1;
+            j += 1;
+        } else if j < m && (i == n || dp[i][j + 1] >= dp[i + 1][j]) {
+            acc_rep.push(w_after[j]);
+            j += 1;
+        } else if i < n {
+            acc_orig.push(w_before[i]);
+            i += 1;
+        }
+    }
+    flush_pair(&mut acc_orig, &mut acc_rep, &mut pairs);
+    pairs.truncate(8);
+    pairs
+}
+
+pub fn learn_from_user_edit_in(
+    mem: &mut MemoryStore,
+    before: &str,
+    after: &str,
+    domain: &str,
+) -> usize {
+    let pairs = extract_edit_diff_pairs(before, after);
+    let mut learned = 0usize;
+    for (orig, rep) in pairs {
+        teach_rule_in(mem, "user_edit", &orig, &rep, domain, "local");
+        let arm_key = format!("term:{}", rep.to_lowercase());
+        upsert_bandit_arm(mem, &arm_key, domain).alpha += 0.8;
+        learned += 1;
+    }
+    learned
+}
+
+pub fn learn_from_user_edit(
+    before: &str,
+    after: &str,
+    domain: &str,
+) -> Result<(MemoryStore, usize), String> {
+    let mut mem = storage::load_memory();
+    let count = learn_from_user_edit_in(&mut mem, before, after, domain);
+    if count > 0 {
+        storage::save_memory(&mem)?;
+    }
+    Ok((mem, count))
+}
+
 pub fn merge_hub_learnings(remote: Vec<LearnedPhrasePair>) -> Result<(MemoryStore, usize), String> {
     let mut mem = storage::load_memory();
     let count = merge_hub_learnings_in(&mut mem, remote);
@@ -338,7 +518,8 @@ pub fn merge_hub_learnings(remote: Vec<LearnedPhrasePair>) -> Result<(MemoryStor
 
 pub fn term_score_delta(mem: &MemoryStore, term: &str) -> i32 {
     let clean = term.trim();
-    mem.term_weights
+    let base = mem
+        .term_weights
         .iter()
         .find(|t| t.term.eq_ignore_ascii_case(clean))
         .map(|t| {
@@ -347,7 +528,8 @@ pub fn term_score_delta(mem: &MemoryStore, term: &str) -> i32 {
                 + (t.copies as i32 * 4)
                 - (t.dismissed as i32 * 10)
         })
-        .unwrap_or(0)
+        .unwrap_or(0);
+    base + bandit_posterior_delta(mem, &format!("term:{}", clean.to_lowercase()))
 }
 
 pub fn is_term_suppressed(mem: &MemoryStore, term: &str) -> bool {
@@ -392,11 +574,13 @@ pub fn preferred_precision_alternatives(
 
 pub fn skill_boost(mem: &MemoryStore, skill_id: &str) -> i32 {
     let clean = skill_id.trim();
-    mem.skill_scores
+    let base = mem
+        .skill_scores
         .iter()
         .find(|s| s.skill_id.eq_ignore_ascii_case(clean))
         .map(|s| (s.positive as i32 * 6) - (s.negative as i32 * 5))
-        .unwrap_or(0)
+        .unwrap_or(0);
+    base + bandit_posterior_delta(mem, &format!("skill:{}", clean.to_lowercase()))
 }
 
 #[cfg(test)]
@@ -461,5 +645,28 @@ mod tests {
         );
         assert_eq!(inserted, 2);
         assert_eq!(mem.phrase_pairs.len(), 2);
+    }
+
+    #[test]
+    fn mines_edit_diffs_and_updates_beta_bandit_arms() {
+        let mut mem = MemoryStore::default();
+        let before = "Optimize the render pass for smooth lighting";
+        let after = "Optimize the render pass for 16.6ms P99 illumination";
+        let learned = learn_from_user_edit_in(&mut mem, before, after, "graphics_shaders");
+        assert!(learned >= 1);
+        assert!(mem
+            .phrase_pairs
+            .iter()
+            .any(|p| p.pattern_type == "user_edit"));
+
+        record_prompt_outcome_in(
+            &mut mem,
+            true,
+            "graphics_shaders",
+            &["architect".to_string()],
+            &["16.6ms P99".to_string()],
+        );
+        assert!(skill_boost(&mem, "architect") > 0);
+        assert!(term_score_delta(&mem, "16.6ms P99") > 0);
     }
 }

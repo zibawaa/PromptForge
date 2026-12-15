@@ -52,8 +52,14 @@ export const api = {
     invoke<void>("start_mic_preview", { deviceName }),
   stopMicPreview: () => invoke<void>("stop_mic_preview"),
   getLastRecordingWav: () => invoke<number[]>("get_last_recording_wav"),
-  startRecording: (deviceName: string | null) =>
-    invoke<void>("start_recording", { deviceName }),
+  startRecording: (
+    deviceName: string | null,
+    engineProfileId?: string | null
+  ) =>
+    invoke<void>("start_recording", {
+      deviceName,
+      engineProfileId: engineProfileId ?? null,
+    }),
   stopRecordingAndTranscribe: (
     engineProfileId?: string | null,
     activeSuggestionTerms?: string[]
@@ -163,6 +169,12 @@ export const api = {
       domain,
       skillsUsed,
       keywordsUsed,
+    }).catch(() => null),
+  learnFromUserEdit: (before: string, after: string, domain: string) =>
+    invoke<[MemoryStore, number]>("learn_from_user_edit", {
+      before,
+      after,
+      domain,
     }).catch(() => null),
 
   testHubConnection: () => invoke<HubStatus>("test_hub_connection"),

@@ -57,6 +57,7 @@ struct ActiveSession {
     samples: Arc<Mutex<Vec<f32>>>,
     sample_rate: u32,
     latest_rms_bits: Arc<AtomicU32>,
+    latest_vad_bits: Arc<AtomicU32>,
     started_at: Instant,
     app_handle: AppHandle,
     active_flag: Arc<AtomicBool>,
@@ -285,10 +286,15 @@ fn audio_worker_loop(
                         );
 
                         if !active.is_preview && vad_enabled.load(Ordering::Relaxed) {
-                            if rms >= 0.015 {
+                            let vad_prob =
+                                f32::from_bits(active.latest_vad_bits.load(Ordering::Relaxed));
+                            let ns_on = noise_suppression_enabled.load(Ordering::Relaxed);
+                            let is_voiced = rms >= 0.012
+                                && (!ns_on || vad_prob >= 0.38 || rms >= 0.032);
+                            if is_voiced {
                                 active.speech_above_count =
                                     active.speech_above_count.saturating_add(1);
-                                if active.speech_above_count >= 4 {
+                                if active.speech_above_count >= 3 {
                                     active.speech_detected = true;
                                     active.last_speech_at = Instant::now();
                                 } else if active.speech_detected {
@@ -679,6 +685,7 @@ fn start_capture_session(
         if is_preview { 0 } else { sample_rate as usize * 15 },
     )));
     let latest_rms_bits = Arc::new(AtomicU32::new(0.0f32.to_bits()));
+    let latest_vad_bits = Arc::new(AtomicU32::new(0.0f32.to_bits()));
     let active_flag = Arc::new(AtomicBool::new(true));
 
     let monitor_handle = try_open_monitor_output(
@@ -700,6 +707,7 @@ fn start_capture_session(
 
     let samples_cb = samples.clone();
     let rms_cb = latest_rms_bits.clone();
+    let vad_cb = latest_vad_bits.clone();
     let flag_cb = active_flag.clone();
     let mon_flag_cb = monitor_enabled;
     let mon_q_cb = monitor_queue;
@@ -722,6 +730,7 @@ fn start_capture_session(
                         is_preview,
                         &samples_cb,
                         &rms_cb,
+                        &vad_cb,
                         &flag_cb,
                         &mon_flag_cb,
                         &mon_q_cb,
@@ -747,6 +756,7 @@ fn start_capture_session(
                         is_preview,
                         &samples_cb,
                         &rms_cb,
+                        &vad_cb,
                         &flag_cb,
                         &mon_flag_cb,
                         &mon_q_cb,
@@ -772,6 +782,7 @@ fn start_capture_session(
                         is_preview,
                         &samples_cb,
                         &rms_cb,
+                        &vad_cb,
                         &flag_cb,
                         &mon_flag_cb,
                         &mon_q_cb,
@@ -801,6 +812,7 @@ fn start_capture_session(
         samples,
         sample_rate,
         latest_rms_bits,
+        latest_vad_bits,
         started_at: Instant::now(),
         app_handle,
         active_flag,
@@ -820,6 +832,7 @@ fn push_mono_samples<I>(
     is_preview: bool,
     samples_buf: &Arc<Mutex<Vec<f32>>>,
     latest_rms_bits: &Arc<AtomicU32>,
+    latest_vad_bits: &Arc<AtomicU32>,
     active_flag: &Arc<AtomicBool>,
     monitor_enabled: &Arc<AtomicBool>,
     monitor_queue: &Option<Arc<Mutex<VecDeque<f32>>>>,
@@ -855,6 +868,9 @@ fn push_mono_samples<I>(
 
     if noise_suppression_enabled.load(Ordering::Relaxed) {
         suppressor.process_chunk(&mut mono_chunk);
+        latest_vad_bits.store(suppressor.last_vad_prob().to_bits(), Ordering::Relaxed);
+    } else {
+        latest_vad_bits.store(1.0f32.to_bits(), Ordering::Relaxed);
     }
 
     let sq_sum: f32 = mono_chunk.iter().map(|&s| s * s).sum();

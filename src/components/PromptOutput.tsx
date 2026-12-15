@@ -3,6 +3,7 @@ import {
   Check,
   Copy,
   ExternalLink,
+  Pencil,
   Plus,
   Send,
   X,
@@ -110,6 +111,9 @@ export const PromptOutput: React.FC<PromptOutputProps> = ({
   const [refineText, setRefineText] = useState("");
   const [showSkillEval, setShowSkillEval] = useState(false);
   const [showResearch, setShowResearch] = useState(false);
+  const [isEditingPrompt, setIsEditingPrompt] = useState(false);
+  const [editedPromptText, setEditedPromptText] = useState("");
+  const [learnedEditCount, setLearnedEditCount] = useState<number | null>(null);
   const [disabledIds, setDisabledIds] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
@@ -120,6 +124,9 @@ export const PromptOutput: React.FC<PromptOutputProps> = ({
     setDisabledIds(initial);
     setFeedbackSent(null);
     setPublished(false);
+    setIsEditingPrompt(false);
+    setEditedPromptText("");
+    setLearnedEditCount(null);
   }, [result.id, result.blocks]);
 
   const allBlocks = useMemo(() => buildSyntheticBlocks(result), [result]);
@@ -153,14 +160,32 @@ export const PromptOutput: React.FC<PromptOutputProps> = ({
     setDisabledIds((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
+  const activeOutputText = isEditingPrompt ? editedPromptText : displayedPrompt;
+
   const handleCopy = async () => {
-    await copyToClipboard(displayedPrompt);
+    const textToCopy = activeOutputText.trim() || displayedPrompt;
+    await copyToClipboard(textToCopy);
     void api.playMicroSound("copy");
     void api.recordPromptCopied(
       result.intent.detected_domain,
       result.matched_skills,
       result.injected_keywords
     );
+    if (
+      isEditingPrompt &&
+      editedPromptText.trim() &&
+      editedPromptText.trim() !== displayedPrompt.trim()
+    ) {
+      const learned = await api.learnFromUserEdit(
+        displayedPrompt,
+        editedPromptText,
+        result.intent.detected_domain
+      );
+      if (learned && learned[1] > 0) {
+        setLearnedEditCount(learned[1]);
+        setTimeout(() => setLearnedEditCount(null), 2600);
+      }
+    }
     setCopied(true);
     setTimeout(() => setCopied(false), 1800);
   };
@@ -230,6 +255,44 @@ export const PromptOutput: React.FC<PromptOutputProps> = ({
             ))}
           </div>
         </div>
+
+        {/* Specification Completeness Rubric & 1-Click Missing Slots */}
+        {result.completeness && (
+          <div className="border-b border-[var(--line)] bg-[#0A0A0A]/55 px-5 py-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 font-mono text-[10px] tracking-[0.12em] uppercase">
+                <span className="text-[var(--ink-2)]">SPEC COMPLETENESS:</span>
+                <span className="border border-[var(--line-strong)] bg-[#161616] px-2 py-0.5 tabular-nums text-[#EBEBEB]">
+                  {result.completeness.score}%
+                </span>
+                {learnedEditCount !== null && (
+                  <span className="border border-[#EBEBEB] bg-[#EBEBEB] px-2 py-0.5 text-[#0A0A0A]">
+                    LEARNED {learnedEditCount} EDIT{learnedEditCount === 1 ? "" : "S"}
+                  </span>
+                )}
+              </div>
+              {result.completeness.missing_slots.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="font-mono text-[9.5px] tracking-[0.1em] text-[var(--ink-3)] uppercase">
+                    MISSING SLOTS:
+                  </span>
+                  {result.completeness.missing_slots.map((slot) => (
+                    <button
+                      key={slot.id}
+                      type="button"
+                      disabled={isSynthesizing}
+                      onClick={() => onRefine(slot.quick_fill)}
+                      title={`${slot.question} — Click to inject`}
+                      className="border border-[var(--line)] bg-[#161616] px-2 py-0.5 font-mono text-[10px] text-[#EBEBEB] transition-colors hover:border-[#EBEBEB] hover:bg-[#EBEBEB] hover:text-[#0A0A0A] disabled:opacity-35"
+                    >
+                      + {slot.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
 
         {/* Interactive Keywords Strip */}
         <div className="border-b border-[var(--line)] bg-[#0A0A0A]/40 px-5 py-3">
@@ -417,6 +480,26 @@ export const PromptOutput: React.FC<PromptOutputProps> = ({
               )}
               <button
                 type="button"
+                onClick={() => {
+                  if (!isEditingPrompt) {
+                    setEditedPromptText(displayedPrompt);
+                    setIsEditingPrompt(true);
+                  } else {
+                    setIsEditingPrompt(false);
+                  }
+                }}
+                title="Edit prompt directly before copying (PromptForge learns from your edits)"
+                className={`inline-flex items-center gap-1.5 border px-2.5 py-1.5 font-mono text-[10px] tracking-[0.1em] uppercase transition-colors ${
+                  isEditingPrompt
+                    ? "border-[#EBEBEB] bg-[#EBEBEB] text-[#0A0A0A]"
+                    : "border-[var(--line)] bg-[#0A0A0A] text-[var(--ink-2)] hover:border-[var(--line-strong)] hover:text-[#EBEBEB]"
+                }`}
+              >
+                <Pencil className="h-3 w-3" />
+                <span>{isEditingPrompt ? "DONE EDIT" : "EDIT"}</span>
+              </button>
+              <button
+                type="button"
                 onClick={handleCopy}
                 className="inline-flex items-center gap-1.5 border border-[var(--line-strong)] bg-[#0A0A0A] px-3 py-1.5 font-mono text-[10px] tracking-[0.12em] text-[#EBEBEB] uppercase transition-colors hover:bg-[#EBEBEB] hover:text-[#0A0A0A]"
               >
@@ -492,6 +575,13 @@ export const PromptOutput: React.FC<PromptOutputProps> = ({
               </div>
             )}
           </div>
+        ) : isEditingPrompt ? (
+          <textarea
+            rows={14}
+            value={editedPromptText}
+            onChange={(e) => setEditedPromptText(e.target.value)}
+            className="w-full resize-y bg-[#0A0A0A]/80 p-6 font-mono text-[12.5px] leading-[1.72] text-[#EBEBEB] outline-none"
+          />
         ) : (
           <pre className="max-h-[460px] overflow-y-auto whitespace-pre-wrap bg-[#0A0A0A]/50 p-6 font-mono text-[12.5px] leading-[1.72] text-[#EBEBEB]">
             {displayedPrompt}

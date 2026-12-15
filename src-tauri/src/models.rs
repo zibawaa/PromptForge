@@ -81,7 +81,26 @@ pub struct KeywordEntry {
     pub weight: u32,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct FileSignatureSummary {
+    pub rel_path: String,
+    pub signatures: Vec<String>,
+    pub defined_symbols: Vec<String>,
+    pub referenced_files: Vec<String>,
+    pub git_churn: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct CoChangeEdge {
+    pub file_a: String,
+    pub file_b: String,
+    pub weight: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
 pub struct EngineProfile {
     pub id: String,
     pub name: String,
@@ -94,6 +113,8 @@ pub struct EngineProfile {
     pub keywords: Vec<KeywordEntry>,
     pub symbols: Vec<String>,
     pub architecture_notes: Vec<String>,
+    pub file_summaries: Vec<FileSignatureSummary>,
+    pub co_change_edges: Vec<CoChangeEdge>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -198,6 +219,23 @@ pub struct SkillEvaluation {
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(default)]
+pub struct MissingSlot {
+    pub id: String,
+    pub label: String,
+    pub question: String,
+    pub quick_fill: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct CompletenessReport {
+    pub score: u8,
+    pub present_slots: Vec<String>,
+    pub missing_slots: Vec<MissingSlot>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
 pub struct SynthesizeResult {
     pub id: String,
     pub created_at: String,
@@ -211,6 +249,7 @@ pub struct SynthesizeResult {
     pub injected_keywords: Vec<String>,
     pub wording_upgrades: Vec<WordingUpgrade>,
     pub dictionary_matches: Vec<DictionaryMatch>,
+    pub completeness: Option<CompletenessReport>,
     pub master_prompt: String,
     pub poteto_wrapped_prompt: String,
     pub upgrade_summary: Vec<String>,
@@ -340,6 +379,15 @@ pub struct SkillMemory {
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(default)]
+pub struct BanditArm {
+    pub key: String,
+    pub domain: String,
+    pub alpha: f32,
+    pub beta: f32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
 pub struct MemoryStore {
     pub total_forges: u32,
     pub total_positive_feedback: u32,
@@ -349,6 +397,7 @@ pub struct MemoryStore {
     pub phrase_pairs: Vec<LearnedPhrasePair>,
     pub skill_scores: Vec<SkillMemory>,
     pub domain_counts: HashMap<String, u32>,
+    pub bandit_arms: Vec<BanditArm>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -428,9 +477,12 @@ pub struct PromptSuggestion {
     pub inject_clause: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
 pub struct LiveTranscriptEvent {
     pub text: String,
+    pub confirmed_text: String,
+    pub tentative_text: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

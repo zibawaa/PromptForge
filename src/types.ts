@@ -55,6 +55,20 @@ export interface KeywordEntry {
   weight: number;
 }
 
+export interface FileSignatureSummary {
+  rel_path: string;
+  signatures: string[];
+  defined_symbols: string[];
+  referenced_files: string[];
+  git_churn: number;
+}
+
+export interface CoChangeEdge {
+  file_a: string;
+  file_b: string;
+  weight: number;
+}
+
 export interface EngineProfile {
   id: string;
   name: string;
@@ -67,6 +81,8 @@ export interface EngineProfile {
   keywords: KeywordEntry[];
   symbols: string[];
   architecture_notes: string[];
+  file_summaries?: FileSignatureSummary[];
+  co_change_edges?: CoChangeEdge[];
 }
 
 export interface PstackSkill {
@@ -133,6 +149,8 @@ export interface PromptSuggestion {
 
 export interface LiveTranscriptEvent {
   text: string;
+  confirmed_text?: string;
+  tentative_text?: string;
 }
 
 export interface GameBrief {
@@ -287,6 +305,13 @@ export interface SkillMemory {
   negative: number;
 }
 
+export interface BanditArm {
+  key: string;
+  domain: string;
+  alpha: number;
+  beta: number;
+}
+
 export interface MemoryStore {
   total_forges: number;
   total_positive_feedback: number;
@@ -296,6 +321,7 @@ export interface MemoryStore {
   phrase_pairs: LearnedPhrasePair[];
   skill_scores: SkillMemory[];
   domain_counts: Record<string, number>;
+  bandit_arms?: BanditArm[];
 }
 
 export interface HubPrompt {
@@ -359,6 +385,19 @@ export interface SkillEvaluation {
   reason: string;
 }
 
+export interface MissingSlot {
+  id: string;
+  label: string;
+  question: string;
+  quick_fill: string;
+}
+
+export interface CompletenessReport {
+  score: number;
+  present_slots: string[];
+  missing_slots: MissingSlot[];
+}
+
 export interface SynthesizeResult {
   id: string;
   created_at: string;
@@ -372,6 +411,7 @@ export interface SynthesizeResult {
   injected_keywords: string[];
   wording_upgrades: WordingUpgrade[];
   dictionary_matches: DictionaryMatch[];
+  completeness?: CompletenessReport | null;
   master_prompt: string;
   poteto_wrapped_prompt: string;
   upgrade_summary: string[];

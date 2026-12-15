@@ -7,11 +7,11 @@ use uuid::Uuid;
 
 use crate::domains::{self, DomainPack};
 use crate::models::{
-    AppSettings, DictionaryMatch, EngineProfile, GameBrief, IntentAnalysis, MemoryStore,
-    PipelineProgress, PromptBlock, PstackSkill, ResearchBrief, SkillEvaluation, SynthesizeRequest,
-    SynthesizeResult, VideoBrief, WordingUpgrade,
+    AppSettings, CompletenessReport, DictionaryMatch, EngineProfile, GameBrief, IntentAnalysis,
+    MemoryStore, MissingSlot, PipelineProgress, PromptBlock, PstackSkill, ResearchBrief,
+    SkillEvaluation, SynthesizeRequest, SynthesizeResult, VideoBrief, WordingUpgrade,
 };
-use crate::{dictionary, llm_profiles, memory, pstack, repair, research, storage, wording};
+use crate::{dictionary, llm_profiles, memory, pstack, repair, research, scanner, storage, wording};
 
 fn emit_progress(app: &AppHandle, stage: &str, label: &str, detail: &str, percent: u8) {
     let _ = app.emit(
@@ -328,6 +328,15 @@ pub async fn synthesize_prompt(
         &excluded_set,
     );
 
+    let completeness = compute_completeness_report(
+        effective_input,
+        primary_domain.id,
+        &req_mut.target_mode,
+        active_profile,
+        req_mut.game_brief.as_ref(),
+        req_mut.video_brief.as_ref(),
+    );
+
     let master_prompt = join_enabled_blocks(&blocks);
 
     let poteto_wrapped_prompt = build_poteto_wrapped_prompt(&master_prompt, &matched_skill_names);
@@ -385,6 +394,7 @@ pub async fn synthesize_prompt(
         injected_keywords,
         wording_upgrades: all_upgrades,
         dictionary_matches: dict_matches,
+        completeness: Some(completeness),
         master_prompt,
         poteto_wrapped_prompt,
         upgrade_summary,
@@ -604,26 +614,26 @@ fn assemble_prompt_blocks(
 
     let mut blocks: Vec<PromptBlock> = Vec::new();
 
-    // 01 ROLE
+    // 01 SCOPE (Prompting Inversion: concise functional scoping replaces theatrical persona fluff on coding/spec models)
     let mode_header = match req.target_mode.as_str() {
         "coding_agent" => format!(
-            "Act as a {} operating as a rigorous autonomous coding agent. Inspect relevant modules first, define strict invariants, and verify every change empirically.",
+            "Scope: {} — inspect relevant modules first, enforce strict invariants, and verify every change empirically.",
             primary.role_persona
         ),
         "deep_spec" => format!(
-            "Act as a {}. Author an exhaustive architectural and implementation specification with crisp module seams, data layouts, and falsifiable acceptance gates.",
+            "Scope: {} — author a crisp architectural and implementation specification with bounded module seams, data layouts, and falsifiable acceptance gates.",
             primary.role_persona
         ),
         "creative_visual" => format!(
-            "Act as a {} focused on tactile craft, responsiveness, visual/audio feedback timing curves, and concrete technical parameters.",
+            "Focus: {} — craft tactile responsiveness, visual/audio feedback timing curves, and concrete technical parameters.",
             primary.role_persona
         ),
         "video_production" => format!(
-            "Act as a {} directing an end-to-end visual production. Lock visual dimension, art style, color script, camera choreography, pacing, and shot-by-shot storyboard continuity with zero generic filler.",
+            "Direction: {} — lock visual dimension, art style, lens physics, color script, camera choreography, and shot continuity.",
             primary.role_persona
         ),
         _ => format!(
-            "Act as a {}. Deliver precision engineering guidance grounded in industry-standard patterns and verifiable criteria.",
+            "Scope: {} — deliver precision engineering guidance grounded in verified patterns and falsifiable checks.",
             primary.role_persona
         ),
     };
@@ -635,7 +645,7 @@ fn assemble_prompt_blocks(
         enabled: true,
     });
 
-    // 02 INTENT
+    // 02 INTENT (Primacy Anchor)
     let mut intent_buf = String::new();
     let _ = writeln!(intent_buf, "## Core Objective (Intent)");
     let _ = writeln!(intent_buf, "{upgraded_objective}");
@@ -650,7 +660,7 @@ fn assemble_prompt_blocks(
         enabled: true,
     });
 
-    // 02B GAME & ENGINE CONTEXT (when GameBrief has details)
+    // 02B GAME & ENGINE CONTEXT (only when user provided or confirmed explicit game context)
     if let Some(gb) = req.game_brief.as_ref().filter(|g| has_game_brief(g)) {
         blocks.push(PromptBlock {
             id: "game_context".to_string(),
@@ -661,7 +671,7 @@ fn assemble_prompt_blocks(
         });
     }
 
-    // 03 ENGINE SYMBOLS & TERMINOLOGY
+    // 03 ENGINE SYMBOLS & PAGERANK REPO MAP
     let mut eng_buf = String::new();
     if !injected_keywords.is_empty() {
         let _ = writeln!(
@@ -694,6 +704,13 @@ fn assemble_prompt_blocks(
                 "- **Relevant Symbols & Engine Terms:** `{}`",
                 engine_keywords_used.join("`, `")
             );
+        }
+        let repo_map = scanner::build_repo_map(p, &req.transcript, 1400);
+        if !repo_map.is_empty() {
+            let _ = writeln!(eng_buf, "- **Ranked Repo Map (PageRank + Co-Change):**");
+            for line in repo_map {
+                let _ = writeln!(eng_buf, "  - `{line}`");
+            }
         }
     }
     if !eng_buf.trim().is_empty() {
@@ -795,7 +812,7 @@ fn assemble_prompt_blocks(
         enabled: level >= 3 || !req.excluded_keywords.is_empty(),
     });
 
-    // 06 EMPIRICAL PROOF
+    // 06 EMPIRICAL PROOF & ADVERSARIAL EDGE-CASE COUNTEREXAMPLES (U-Shaped Recency Anchor)
     let mut proof_buf = String::new();
     let _ = writeln!(proof_buf, "## Verification & Check for Done (Empirical Proof Required)");
     let check_limit = if level >= 4 { 3 } else if level >= 2 { 2 } else { 1 };
@@ -804,10 +821,17 @@ fn assemble_prompt_blocks(
             let _ = writeln!(proof_buf, "- {chk}");
         }
     }
+    let counterexamples = build_domain_counterexamples(primary.id, &req.transcript.to_lowercase());
+    if level >= 3 && !counterexamples.is_empty() {
+        let _ = writeln!(proof_buf, "\n### Adversarial Edge Cases & Counterexamples to Survive");
+        for edge in counterexamples {
+            let _ = writeln!(proof_buf, "- Edge Case: {edge}");
+        }
+    }
     if req.target_mode == "coding_agent" {
         let _ = writeln!(
             proof_buf,
-            "- Cite exact modified files/symbols and paste observed passing test/profiler/build command outputs before marking complete."
+            "- Done Gate: Cite exact modified files/symbols and paste observed passing test/profiler/build command outputs before marking complete."
         );
     }
     blocks.push(PromptBlock {
@@ -947,9 +971,9 @@ fn assemble_video_prompt_blocks(
     let vb = req.video_brief.as_ref().unwrap_or(&defaults);
     let pick = |val: &str, fallback: &str| {
         if val.trim().is_empty() {
-            fallback.to_string()
+            sanitize_video_negative_language(fallback)
         } else {
-            strip_trailing_punct(val).to_string()
+            sanitize_video_negative_language(strip_trailing_punct(val))
         }
     };
 
@@ -963,19 +987,25 @@ fn assemble_video_prompt_blocks(
     let duration = pick(&vb.duration, &defaults.duration);
     let fps = pick(&vb.fps_pacing, &defaults.fps_pacing);
     let audio = pick(&vb.audio_direction, &defaults.audio_direction);
+    let lens = infer_video_lens_physics(&style, &camera);
+    let beat_windows = parse_duration_timestamps(&duration);
 
-    // 01 Ready-to-paste natural language prompt ("Create a ...")
+    // 01 Ready-to-paste natural language prompt ("Create a ...") with lens physics & affirmative visual grounding
     let mut main_prompt = format!(
         "Create a {duration} {dimension} {style} video in {aspect} framing at {fps}. \
-Open with a smooth {camera} camera movement capturing {action}. \
-Render every environment detail, surface shader, and atmosphere in a cohesive {colors} color palette with {lighting}, highlighting realistic motion physics and depth of field. \
-Pair the visuals seamlessly with {audio}, carrying motion forward cleanly into a steady final hero frame."
+Open on a {lens} lens with a smooth {camera} camera movement capturing {action}. \
+Render every surface shader, specular highlight, and depth plane in a cohesive {colors} color palette anchored by motivated {lighting} and tack-sharp focal clarity. \
+Pair the visuals seamlessly with {audio}, carrying momentum forward cleanly into a steady, physically coherent end frame."
     );
     if let Some(ref_note) = refinement_note {
-        let _ = write!(main_prompt, " Refinement focus: {}.", strip_trailing_punct(ref_note));
+        let _ = write!(
+            main_prompt,
+            " Refinement focus: {}.",
+            sanitize_video_negative_language(strip_trailing_punct(ref_note))
+        );
     }
 
-    // 02 Pasteable shot-by-shot prompts
+    // 02 Pasteable timecoded shot-by-shot prompts
     let mut shots_buf = String::new();
     let non_empty_shots: Vec<_> = vb
         .storyboard_shots
@@ -987,7 +1017,10 @@ Pair the visuals seamlessly with {audio}, carrying motion forward cleanly into a
         let _ = writeln!(shots_buf, "Follow this exact shot progression:");
         for (idx, shot) in non_empty_shots.iter().enumerate() {
             let ts = if shot.timestamp.trim().is_empty() {
-                format!("Beat {:02}", idx + 1)
+                beat_windows
+                    .get(idx)
+                    .cloned()
+                    .unwrap_or_else(|| format!("Beat {:02}", idx + 1))
             } else {
                 shot.timestamp.trim().to_string()
             };
@@ -998,37 +1031,41 @@ Pair the visuals seamlessly with {audio}, carrying motion forward cleanly into a
             };
             let _ = writeln!(
                 shots_buf,
-                "- Shot {:02} [{ts}]: {}, captured with {cam}.",
+                "- Shot {:02} [{ts}]: {}, captured via {lens} with {cam}.",
                 idx + 1,
-                strip_trailing_punct(&shot.visual_action)
+                sanitize_video_negative_language(strip_trailing_punct(&shot.visual_action))
             );
         }
     } else {
-        let _ = writeln!(shots_buf, "Use this 4-beat continuous shot progression:");
+        let _ = writeln!(shots_buf, "Follow this timestamped 4-beat continuous progression:");
         let _ = writeln!(
             shots_buf,
-            "- Shot 01 (Opening Hook): Wide establishing view in {dimension} {style} styled in {colors} with {lighting}; glide smoothly via {camera}."
+            "- Shot 01 [{}]: Wide establishing frame in {dimension} {style} on {lens}, styled in {colors} with practical {lighting}; initiate {camera}.",
+            beat_windows[0]
         );
         let _ = writeln!(
             shots_buf,
-            "- Shot 02 (Action Escalation): Push smoothly into medium tracking framing as {action} unfolds with crisp physical momentum."
+            "- Shot 02 [{}]: Smooth medium tracking push into subject as {action} develops with natural motion blur and physical inertia.",
+            beat_windows[1]
         );
         let _ = writeln!(
             shots_buf,
-            "- Shot 03 (Hero Climax): Tight close-up highlighting material textures, eye-line focus, and peak kinetic motion synced to {audio}."
+            "- Shot 03 [{}]: Tight closeup highlighting tactile surface detail, shallow depth separation, and peak kinetic motion synced to {audio}.",
+            beat_windows[2]
         );
         let _ = writeln!(
             shots_buf,
-            "- Shot 04 (Resolve): Settle smoothly onto a composed, balanced end frame framed for {aspect} ({duration} total)."
+            "- Shot 04 [{}]: Controlled camera hold settling onto a clean, balanced {aspect} resolve frame.",
+            beat_windows[3]
         );
     }
 
-    // 03 Positive Continuity Directives
+    // 03 Affirmative Continuity Directives (zero negative diffusion words)
     let continuity_buf = format!(
         "Visual Continuity:\n\
-- Preserve identical subject design, proportions, lighting direction, and {colors} grading across all shots.\n\
-- Keep camera motion stabilized and fluid with natural depth of field.\n\
-- Format any spoken dialogue after a colon without on-screen caption text boxes."
+- Maintain identical hero subject geometry, costume/material silhouette, lighting direction, and {colors} color grading across every beat.\n\
+- Keep camera choreography stabilized on {lens} with crisp anatomical proportions and steady flicker-free exposure.\n\
+- Format any spoken dialogue after a colon so clean visuals stay free of overlay text."
     );
 
     vec![
@@ -1054,6 +1091,287 @@ Pair the visuals seamlessly with {audio}, carrying motion forward cleanly into a
             enabled: true,
         },
     ]
+}
+
+fn sanitize_video_negative_language(input: &str) -> String {
+    let mut s = input.to_string();
+    let rewrites: &[(&str, &str)] = &[
+        ("no blur", "tack-sharp focus"),
+        ("avoid blur", "preserve tack-sharp focus"),
+        ("no flicker", "steady flicker-free lighting"),
+        ("avoid flicker", "keep illumination steady and flicker-free"),
+        ("no warping", "physically stable geometry"),
+        ("avoid warping", "preserve rigid structural proportions"),
+        ("don't distort", "maintain accurate proportions"),
+        ("do not distort", "maintain accurate proportions"),
+        ("without shaking", "stabilized fluid motion"),
+        ("avoid jitter", "smooth sub-pixel camera tracking"),
+    ];
+    for &(bad, good) in rewrites {
+        if let Ok(re) = regex::Regex::new(&format!(r"(?i)\b{}\b", regex::escape(bad))) {
+            s = re.replace_all(&s, good).to_string();
+        }
+    }
+    s
+}
+
+fn infer_video_lens_physics(style: &str, camera: &str) -> &'static str {
+    let lower = format!("{style} {camera}").to_lowercase();
+    if lower.contains("aerial") || lower.contains("drone") || lower.contains("wide") {
+        "18mm wide cinema prime f/2.8"
+    } else if lower.contains("anime") || lower.contains("2d") || lower.contains("graphic") {
+        "35mm cinema framing"
+    } else if lower.contains("portrait") || lower.contains("close") || lower.contains("handheld") {
+        "50mm spherical prime f/1.8"
+    } else {
+        "35mm anamorphic cinema lens f/2.0"
+    }
+}
+
+fn parse_duration_timestamps(duration: &str) -> [String; 4] {
+    let total_secs: u32 = duration
+        .trim()
+        .trim_end_matches(|c: char| !c.is_ascii_digit())
+        .parse::<u32>()
+        .ok()
+        .filter(|&s| s >= 4 && s <= 300)
+        .unwrap_or(15);
+    let b1 = (total_secs / 4).max(1);
+    let b2 = ((total_secs * 3) / 5).max(b1 + 1);
+    let b3 = ((total_secs * 17) / 20).max(b2 + 1).min(total_secs.saturating_sub(1));
+    [
+        format!("00:00-{:02}:{:02}", b1 / 60, b1 % 60),
+        format!("{:02}:{:02}-{:02}:{:02}", b1 / 60, b1 % 60, b2 / 60, b2 % 60),
+        format!("{:02}:{:02}-{:02}:{:02}", b2 / 60, b2 % 60, b3 / 60, b3 % 60),
+        format!("{:02}:{:02}-{:02}:{:02}", b3 / 60, b3 % 60, total_secs / 60, total_secs % 60),
+    ]
+}
+
+fn build_domain_counterexamples(domain_id: &str, query_lower: &str) -> Vec<&'static str> {
+    if query_lower.contains("port")
+        || query_lower.contains("xbox")
+        || query_lower.contains("recompile")
+        || query_lower.contains("optimiz")
+        || query_lower.contains("fps")
+    {
+        return vec![
+            "Verify timing stability across 30 FPS vs 60 FPS vs unlocked frame rates without physics drift, animation speedups, or audio desync",
+            "Profile worst-case frame spikes (shader/pipeline compilation, streaming asset hitch) proving 16.6 ms P99 native frame pacing without resolution downscaling",
+        ];
+    }
+
+    match domain_id {
+        "game_combat" => vec![
+            "Parry/block input arriving on the exact same simulation tick as incoming hitbox contact must resolve deterministically",
+            "Rapid attack/cancel buffering during hitstop freeze frames or a 100 ms frame delta hitch cannot drop transitions or soft-lock state",
+        ],
+        "graphics_shaders" => vec![
+            "Rapid camera rotation and moving shadow-caster boundaries must show zero cascade shimmer or frustum-edge popping",
+            "Full-screen disocclusion/motion-vector invalidation frames must preserve luminance parity with zero NaN/inf UAV corruption",
+        ],
+        "multiplayer_netcode" => vec![
+            "Sustained 150 ms jitter + 5% packet loss + duplicate/out-of-order packets must reconcile smoothly without rubber-banding explosions",
+            "Disconnect/reconnect mid-match must re-sync authoritative state cleanly without leaking entity IDs or ghost timers",
+        ],
+        "backend_systems" => vec![
+            "Duplicate retried requests, partial mid-write crashes, and null/malformed boundary payloads must fail loudly and remain idempotent",
+            "Concurrent updates to shared state cannot lose writes or bypass authorization / row-level access invariants",
+        ],
+        "ui_ux_desktop" => vec![
+            "Empty, loading, error, long-text overflow, and rapid keyboard-navigation states must render cleanly with zero layout shift",
+        ],
+        _ => vec![
+            "Zero/empty input, malformed boundary payloads, and duplicate consecutive triggers must be handled cleanly with explicit assertions",
+        ],
+    }
+}
+
+/// Evaluates whether the prompt satisfies high-signal engineering specification completeness
+/// slots before the user copies/pastes it into an external AI.
+pub fn compute_completeness_report(
+    text: &str,
+    domain_id: &str,
+    target_mode: &str,
+    profile: Option<&EngineProfile>,
+    game_brief: Option<&GameBrief>,
+    video_brief: Option<&VideoBrief>,
+) -> CompletenessReport {
+    let lower = text.to_lowercase();
+
+    let mut present_slots = Vec::new();
+    let mut missing_slots = Vec::new();
+
+    if target_mode == "video_production" || domain_id == "video_production" {
+        let vb_present = video_brief.is_some();
+        let slots: &[(&str, &str, bool, &str, &str)] = &[
+            (
+                "dim_style",
+                "3D/2D & Visual Style",
+                vb_present || ["3d", "2d", "cgi", "anime", "photoreal", "unreal"].iter().any(|k| lower.contains(k)),
+                "Lock the dimension (3D CGI vs 2D) and visual aesthetic",
+                "Use 3D CGI Photorealistic Cinema visual style",
+            ),
+            (
+                "camera_lens",
+                "Camera & Lens Motion",
+                vb_present || ["dolly", "pan", "orbit", "tracking", "handheld", "lens", "mm", "camera"].iter().any(|k| lower.contains(k)),
+                "Specify camera movement and lens focal length",
+                "Add a 35mm anamorphic slow dolly-in tracking camera move",
+            ),
+            (
+                "color_light",
+                "Color & Lighting",
+                vb_present || ["neon", "color", "light", "rim", "fog", "noir", "golden"].iter().any(|k| lower.contains(k)),
+                "Anchor palette and practical lighting contrast",
+                "Use Neon Cyberpunk palette with motivated Volumetric Fog & Rim Light",
+            ),
+            (
+                "storyboard_beats",
+                "Timing & Shots",
+                vb_present || ["shot", "storyboard", "15s", "10s", "24fps", "60fps", "00:"].iter().any(|k| lower.contains(k)),
+                "Specify clip duration, FPS cadence, and shot progression",
+                "Structure a 15s clip at 24fps Cinema across 4 continuous shot beats",
+            ),
+        ];
+        for &(id, label, ok, question, quick_fill) in slots {
+            if ok {
+                present_slots.push(label.to_string());
+            } else {
+                missing_slots.push(MissingSlot {
+                    id: id.to_string(),
+                    label: label.to_string(),
+                    question: question.to_string(),
+                    quick_fill: quick_fill.to_string(),
+                });
+            }
+        }
+    } else if lower.contains("port")
+        || lower.contains("fps")
+        || lower.contains("optimiz")
+        || lower.contains("perf")
+        || domain_id == "graphics_shaders"
+    {
+        let has_budget = ["fps", "hz", "ms", "latency", "p99", "budget"]
+            .iter()
+            .any(|k| lower.contains(k));
+        let has_parity = ["native", "parity", "without", "no graphic", "upscal", "quality", "exact"]
+            .iter()
+            .any(|k| lower.contains(k));
+        let has_stack = profile.is_some()
+            || ["rust", "c++", "c#", "dx12", "directx", "vulkan", "wgsl", "hlsl", "pc", "xbox"]
+                .iter()
+                .any(|k| lower.contains(k));
+        let has_profile = ["profile", "flamegraph", "renderdoc", "benchmark", "measure", "telemetry", "verify"]
+            .iter()
+            .any(|k| lower.contains(k));
+
+        for (id, label, ok, question, quick_fill) in [
+            (
+                "perf_budget",
+                "Target Frame Budget",
+                has_budget,
+                "Set exact target FPS or ms/frame budget",
+                "Lock P99 frame time <= 16.6 ms (60 FPS native)",
+            ),
+            (
+                "parity_rule",
+                "Quality / Behavior Parity",
+                has_parity,
+                "State what visual or gameplay behavior must remain unchanged",
+                "Preserve native output quality with zero resolution downscaling or gameplay timing drift",
+            ),
+            (
+                "runtime_stack",
+                "Runtime & Bottleneck Surface",
+                has_stack,
+                "Specify language/runtime and target subsystem",
+                "Specify CPU/GPU runtime thread model and memory layout bounds",
+            ),
+            (
+                "profiler_gate",
+                "Profiling Verification",
+                has_profile,
+                "Add before/after profiling evidence requirements",
+                "Benchmark baseline vs candidate via flamegraph/GPU captures",
+            ),
+        ] {
+            if ok {
+                present_slots.push(label.to_string());
+            } else {
+                missing_slots.push(MissingSlot {
+                    id: id.to_string(),
+                    label: label.to_string(),
+                    question: question.to_string(),
+                    quick_fill: quick_fill.to_string(),
+                });
+            }
+        }
+    } else {
+        let has_runtime = profile.is_some()
+            || game_brief.is_some_and(has_game_brief)
+            || ["rust", "typescript", "react", "c++", "c#", "python", "sql", "unreal", "unity", "godot"]
+                .iter()
+                .any(|k| lower.contains(k));
+        let has_constraints = ["invariant", "must", "only", "fixed", "strict", "budget", "limit", "never"]
+            .iter()
+            .any(|k| lower.contains(k));
+        let has_failure = ["error", "fail", "edge", "fallback", "timeout", "crash", "invalid", "retry"]
+            .iter()
+            .any(|k| lower.contains(k));
+        let has_verify = ["test", "verify", "assert", "check", "repro", "benchmark", "proof"]
+            .iter()
+            .any(|k| lower.contains(k));
+
+        for (id, label, ok, question, quick_fill) in [
+            (
+                "target_stack",
+                "Language / Subsystem Context",
+                has_runtime,
+                "Name the exact language, runtime, or module boundary",
+                "Target explicit module interfaces and typed boundaries",
+            ),
+            (
+                "hard_invariants",
+                "Invariants & Constraints",
+                has_constraints,
+                "Add concrete bounds, state invariants, or non-goals",
+                "Enforce deterministic state invariants and bounded complexity",
+            ),
+            (
+                "failure_modes",
+                "Failure & Edge-Case Handling",
+                has_failure,
+                "Define what happens on invalid inputs, failures, or race conditions",
+                "Handle malformed inputs, partial failures, and race conditions explicitly",
+            ),
+            (
+                "binary_check",
+                "Empirical Verification Gate",
+                has_verify,
+                "Specify the passing test or reproducible command required",
+                "Require automated unit/integration tests proving behavior empirically",
+            ),
+        ] {
+            if ok {
+                present_slots.push(label.to_string());
+            } else {
+                missing_slots.push(MissingSlot {
+                    id: id.to_string(),
+                    label: label.to_string(),
+                    question: question.to_string(),
+                    quick_fill: quick_fill.to_string(),
+                });
+            }
+        }
+    }
+
+    let total = (present_slots.len() + missing_slots.len()).max(1);
+    let score = ((present_slots.len() * 100) / total).clamp(15, 100) as u8;
+    CompletenessReport {
+        score,
+        present_slots,
+        missing_slots,
+    }
 }
 
 fn target_mode_label(mode: &str) -> &'static str {
@@ -1241,5 +1559,40 @@ mod tests {
         assert!(prompt.contains("Dark fantasy boss-rush action game"));
         assert!(prompt.contains("Unreal Engine 5 (C++)"));
         assert!(prompt.contains("<verification>"));
+    }
+
+    #[test]
+    fn evaluates_completeness_counterexamples_and_video_sanitization() {
+        let rep_incomplete = compute_completeness_report(
+            "Make a melee parry system",
+            "game_combat",
+            "coding_agent",
+            None,
+            None,
+            None,
+        );
+        assert!(rep_incomplete.score < 100);
+        assert!(!rep_incomplete.missing_slots.is_empty());
+
+        let rep_port = compute_completeness_report(
+            "Optimize our Rust PC port for native 60 FPS without upscaling and measure with flamegraph",
+            "engine_systems",
+            "coding_agent",
+            None,
+            None,
+            None,
+        );
+        assert_eq!(rep_port.score, 100);
+        assert!(rep_port.missing_slots.is_empty());
+
+        let sanitized = sanitize_video_negative_language(
+            "Keep camera moving with no blur and avoid flicker on wet neon surfaces",
+        );
+        assert!(!sanitized.to_lowercase().contains("no blur"));
+        assert!(!sanitized.to_lowercase().contains("avoid flicker"));
+        assert!(sanitized.contains("tack-sharp focus"));
+
+        let edges = build_domain_counterexamples("engine_systems", "xbox to pc port 60 fps");
+        assert!(edges.iter().any(|e| e.contains("30 FPS vs 60 FPS")));
     }
 }

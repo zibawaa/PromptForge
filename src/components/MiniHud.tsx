@@ -105,7 +105,7 @@ export const MiniHud: React.FC = () => {
     setAudioLevel(0);
     setStatusLabel("LISTENING · SPEAK NOW");
     try {
-      await api.startRecording(settings?.selected_mic ?? null);
+      await api.startRecording(settings?.selected_mic ?? null, activeProfileId);
       setIsRecording(true);
     } catch (err) {
       setStatusLabel(String(err).slice(0, 48));

@@ -2,7 +2,7 @@ use std::sync::OnceLock;
 
 use regex::Regex;
 
-use crate::dictionary;
+use crate::{dictionary, phonetic};
 use crate::models::{
     EngineProfile, LearnedPhrasePair, ShorthandEntry, SpeechRepairItem, SpeechRepairResult,
 };
@@ -360,7 +360,21 @@ pub fn repair_spoken_text_with_memory(
         current = snap_engine_symbols(&current, p, &mut repairs);
     }
 
-    // Pass 3C: Adaptive Local + Hub Learned Speech Repairs
+    // Pass 3C: Double Metaphone + SymSpell phonetic recovery for multi-word jargon
+    let (phonetic_fixed, phonetic_hits) = phonetic::recover_phonetic_terms(&current, profile);
+    if !phonetic_hits.is_empty() && phonetic_fixed != current {
+        current = phonetic_fixed;
+        for hit in phonetic_hits {
+            repairs.push(SpeechRepairItem {
+                original: hit.original,
+                repaired: hit.replacement,
+                kind: "phonetic".to_string(),
+                reason: format!("{} -> {}", hit.reason, hit.canonical),
+            });
+        }
+    }
+
+    // Pass 3D: Adaptive Local + Hub Learned Speech Repairs
     current = apply_learned_phrase_pairs(&current, learned_pairs, &mut repairs);
 
     // Pass 4: Conversational padding tightening & sentence coherence cleanup
@@ -384,6 +398,7 @@ pub fn apply_learned_phrase_pairs(
         if pair.pattern_type != "speech_repair"
             && pair.pattern_type != "wording_upgrade"
             && pair.pattern_type != "shorthand"
+            && pair.pattern_type != "user_edit"
         {
             continue;
         }
@@ -803,9 +818,13 @@ mod tests {
         let res = repair_spoken_text(raw, None, &shorthands);
         assert!(!res.repaired_text.to_lowercase().contains("make make"));
         assert!(res.repaired_text.to_lowercase().contains("hitbox"));
-        assert!(res
-            .repaired_text
-            .contains("60 Hz fixed-timestep parry and hitstop pipeline"));
+        assert!(
+            res.repaired_text
+                .contains("60 Hz fixed-timestep parry and hitstop pipeline"),
+            "Unexpected repaired_text: {} (repairs: {:?})",
+            res.repaired_text,
+            res.repairs
+        );
     }
 
     #[test]
@@ -822,6 +841,7 @@ mod tests {
             keywords: Vec::new(),
             symbols: vec!["UShadowCascadePass".to_string()],
             architecture_notes: Vec::new(),
+            ..Default::default()
         };
         let res = repair_spoken_text("optimize shadow cascade past rendering", Some(&profile), &[]);
         assert!(res.repaired_text.contains("UShadowCascadePass"));

@@ -1,3 +1,4 @@
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -10,13 +11,15 @@ use std::os::windows::process::CommandExt;
 use candle_core::{DType, Device, IndexOp, Tensor};
 use candle_nn::VarBuilder;
 use candle_transformers::models::whisper::{self as m, Config};
+use flate2::write::GzEncoder;
+use flate2::Compression;
 use futures_util::StreamExt;
 use tauri::{AppHandle, Emitter};
 use tokenizers::Tokenizer;
 use uuid::Uuid;
 
 use crate::models::{
-    AppSettings, HardwareAccelStatus, WhisperDownloadProgress, WhisperModelStatus,
+    AppSettings, EngineProfile, HardwareAccelStatus, WhisperDownloadProgress, WhisperModelStatus,
 };
 use crate::storage;
 
@@ -301,6 +304,7 @@ impl LocalWhisperEngine {
         settings: &AppSettings,
         pcm_16khz: &[f32],
         wav_bytes: &[u8],
+        initial_prompt: Option<&str>,
     ) -> Result<String, String> {
         if pcm_16khz.is_empty() || wav_bytes.len() <= 44 {
             return Err("Captured audio buffer is empty.".to_string());
@@ -308,10 +312,10 @@ impl LocalWhisperEngine {
 
         let engine_mode = settings.whisper_engine.trim().to_lowercase();
         if engine_mode == "python_cli" {
-            return transcribe_via_python_whisper_cli(settings, wav_bytes);
+            return transcribe_via_python_whisper_cli(settings, wav_bytes, initial_prompt);
         }
         if engine_mode == "faster_whisper_cuda" {
-            return transcribe_via_faster_whisper_cuda(settings, wav_bytes);
+            return transcribe_via_faster_whisper_cuda(settings, wav_bytes, initial_prompt);
         }
 
         let spec = lookup_model_spec(&settings.whisper_model);
@@ -343,7 +347,7 @@ impl LocalWhisperEngine {
             .as_mut()
             .ok_or_else(|| "Whisper model failed to initialize".to_string())?;
 
-        run_candle_whisper_inference_limited(engine, pcm_16khz, 224, None, None)
+        run_candle_whisper_inference_limited(engine, pcm_16khz, 224, initial_prompt, None, None)
     }
 
     /// Non-blocking interim preview transcription while the user is actively speaking.
@@ -352,6 +356,7 @@ impl LocalWhisperEngine {
         &self,
         settings: &AppSettings,
         pcm_16khz: &[f32],
+        initial_prompt: Option<&str>,
         should_cancel: C,
         on_partial: P,
     ) -> Option<String>
@@ -390,11 +395,189 @@ impl LocalWhisperEngine {
             engine,
             pcm_16khz,
             96,
+            initial_prompt,
             Some(&should_cancel),
             Some(&on_partial),
         )
         .ok()?;
         clean_preview_text(&raw)
+    }
+}
+
+/// Composes a concise domain vocabulary glossary (<= 700 chars) passed to Whisper via
+/// `<|startofprev|>` so rare code/game/AI symbols spell accurately at decode time.
+pub fn build_whisper_initial_prompt(
+    profile: Option<&EngineProfile>,
+    extra_terms: &[String],
+) -> String {
+    let mut terms: Vec<String> = Vec::new();
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut push_term = |t: &str| {
+        let clean = t.trim();
+        if clean.len() < 2 {
+            return;
+        }
+        if seen.insert(clean.to_lowercase()) {
+            terms.push(clean.to_string());
+        }
+    };
+
+    if let Some(p) = profile {
+        for eng in &p.detected_engines {
+            push_term(eng);
+        }
+        for sym in p.symbols.iter().take(24) {
+            push_term(sym);
+        }
+        for kw in p.keywords.iter().take(18) {
+            push_term(&kw.term);
+        }
+        for sub in p.subsystems.iter().take(12) {
+            push_term(sub);
+        }
+    }
+
+    for t in extra_terms.iter().take(16) {
+        push_term(t);
+    }
+
+    for core in [
+        "Rust",
+        "Tauri",
+        "Tokio",
+        "PostgreSQL",
+        "Supabase",
+        "HLSL",
+        "WGSL",
+        "Nanite",
+        "Lumen",
+        "Hitstop",
+        "Hitbox",
+        "Statechart",
+        "RenderGraph",
+        "Global Illumination",
+        "Cascaded Shadow Maps",
+        "DirectX",
+        "Vulkan",
+        "Unreal Engine",
+        "Godot",
+        "Xbox",
+        "PlayStation",
+    ] {
+        push_term(core);
+    }
+
+    let mut out = String::new();
+    for term in terms {
+        let candidate = if out.is_empty() {
+            term.clone()
+        } else {
+            format!("{out}, {term}")
+        };
+        if candidate.len() > 700 {
+            break;
+        }
+        out = candidate;
+    }
+    out
+}
+
+pub fn gzip_compression_ratio(text: &str) -> f32 {
+    if text.is_empty() {
+        return 1.0;
+    }
+    let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
+    if encoder.write_all(text.as_bytes()).is_err() {
+        return 1.0;
+    }
+    let Ok(compressed) = encoder.finish() else {
+        return 1.0;
+    };
+    text.len() as f32 / (compressed.len().max(1) as f32)
+}
+
+pub fn is_whisper_hallucination(text: &str, avg_logprob: f32) -> bool {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return true;
+    }
+    if avg_logprob.is_finite() && avg_logprob < -1.15 && trimmed.len() >= 12 {
+        return true;
+    }
+    if trimmed.len() >= 28 && gzip_compression_ratio(trimmed) > 2.4 {
+        return true;
+    }
+    // Check 3-word phrase loops repeating 3+ times
+    let words: Vec<String> = trimmed
+        .split_whitespace()
+        .map(|w| w.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase())
+        .filter(|w| !w.is_empty())
+        .collect();
+    if words.len() >= 9 {
+        let mut counts: HashMap<String, usize> = HashMap::new();
+        for win in words.windows(3) {
+            let key = format!("{} {} {}", win[0], win[1], win[2]);
+            let c = counts.entry(key).or_insert(0);
+            *c += 1;
+            if *c >= 3 {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Implements Macháček et al. LocalAgreement-2 streaming confirmation policy:
+/// locks only word prefixes that agree across consecutive hypotheses to stop UI flicker.
+#[derive(Debug, Default)]
+pub struct LocalAgreementTracker {
+    prev_words: Vec<String>,
+    confirmed_words: Vec<String>,
+}
+
+impl LocalAgreementTracker {
+    pub fn update(&mut self, hypothesis: &str) -> (String, String) {
+        let cur_words: Vec<String> = hypothesis
+            .split_whitespace()
+            .map(ToString::to_string)
+            .collect();
+        if cur_words.is_empty() {
+            return (self.confirmed_words.join(" "), String::new());
+        }
+
+        // Longest common prefix between previous hypothesis and current hypothesis
+        let lcp = self
+            .prev_words
+            .iter()
+            .zip(cur_words.iter())
+            .take_while(|(a, b)| a.eq_ignore_ascii_case(b))
+            .count();
+
+        if lcp > self.confirmed_words.len() {
+            // Require confirmed prefix to still align cleanly with current words
+            let aligns_existing = cur_words.len() >= self.confirmed_words.len()
+                && cur_words
+                    .iter()
+                    .zip(self.confirmed_words.iter())
+                    .all(|(a, b)| a.eq_ignore_ascii_case(b));
+            if self.confirmed_words.is_empty() || aligns_existing {
+                self.confirmed_words = cur_words[..lcp].to_vec();
+            }
+        } else if !self.confirmed_words.is_empty() && cur_words.len() < self.confirmed_words.len() {
+            // Window slid forward past previously confirmed prefix -> reset smoothly
+            self.confirmed_words.clear();
+        }
+
+        self.prev_words = cur_words.clone();
+
+        let confirmed_len = self.confirmed_words.len().min(cur_words.len());
+        let confirmed = self.confirmed_words.join(" ");
+        let tentative = if cur_words.len() > confirmed_len {
+            cur_words[confirmed_len..].join(" ")
+        } else {
+            String::new()
+        };
+        (confirmed, tentative)
     }
 }
 
@@ -477,6 +660,7 @@ fn run_candle_whisper_inference_limited(
     engine: &mut LoadedWhisper,
     pcm_16khz: &[f32],
     max_tokens_cap: usize,
+    initial_prompt: Option<&str>,
     should_cancel: Option<&dyn Fn() -> bool>,
     on_partial: Option<&dyn Fn(&str)>,
 ) -> Result<String, String> {
@@ -486,8 +670,22 @@ fn run_candle_whisper_inference_limited(
     let eot_token = token_id(&engine.tokenizer, m::EOT_TOKEN)?;
     let en_token = engine.tokenizer.token_to_id("<|en|>");
     let transcribe_token = engine.tokenizer.token_to_id(m::TRANSCRIBE_TOKEN);
+    let sot_prev_token = engine.tokenizer.token_to_id("<|startofprev|>");
 
-    let mut base_prompt = vec![sot_token];
+    let mut base_prompt = Vec::new();
+    if let (Some(prev_tok), Some(prompt_text)) = (sot_prev_token, initial_prompt) {
+        let trimmed_p = prompt_text.trim();
+        if !trimmed_p.is_empty() {
+            if let Ok(enc) = engine.tokenizer.encode(trimmed_p, false) {
+                let ids = enc.get_ids();
+                if !ids.is_empty() {
+                    base_prompt.push(prev_tok);
+                    base_prompt.extend(ids.iter().copied().take(160));
+                }
+            }
+        }
+    }
+    base_prompt.push(sot_token);
     if !engine.model_id.ends_with(".en") {
         if let (Some(en), Some(tr)) = (en_token, transcribe_token) {
             base_prompt.push(en);
@@ -497,7 +695,9 @@ fn run_candle_whisper_inference_limited(
     base_prompt.push(no_timestamps_token);
 
     let mut transcript_parts: Vec<String> = Vec::new();
-    let max_decode_tokens = (engine.config.max_target_positions / 2).min(max_tokens_cap.max(32));
+    let max_decode_tokens = (engine.config.max_target_positions / 2)
+        .min(engine.config.max_target_positions.saturating_sub(base_prompt.len() + 2))
+        .min(max_tokens_cap.max(32));
 
     for chunk in pcm_16khz.chunks(m::N_SAMPLES) {
         if should_cancel.is_some_and(|f| f()) {
@@ -506,7 +706,6 @@ fn run_candle_whisper_inference_limited(
         if chunk.len() < 1600 {
             continue;
         }
-        engine.whisper.reset_kv_cache();
 
         let mel = m::audio::pcm_to_mel(&engine.config, chunk, &engine.mel_filters);
         let n_bins = engine.config.num_mel_bins;
@@ -529,108 +728,170 @@ fn run_candle_whisper_inference_limited(
                 .map_err(|e| format!("Failed concatenating mel frames: {e}"))?;
         }
 
+        engine.whisper.reset_kv_cache();
         let audio_features = engine
             .whisper
             .encoder
             .forward(&mel_tensor, true)
             .map_err(|e| format!("Whisper encoder error: {e}"))?;
 
-        let mut tokens = base_prompt.clone();
-        let prompt_len = tokens.len();
-
-        for step in 0..max_decode_tokens {
-            if should_cancel.is_some_and(|f| f()) {
-                return Err("Cancelled".to_string());
+        // Pass 1: standard greedy decode; Pass 2 (on hallucination): retry once with repetition penalty
+        let mut decoded_chunk: Option<String> = None;
+        for attempt in 0..2 {
+            if attempt == 1 {
+                engine.whisper.reset_kv_cache();
             }
-            let tokens_t = Tensor::new(tokens.as_slice(), device)
-                .and_then(|t| t.unsqueeze(0))
-                .map_err(|e| format!("Whisper token tensor error: {e}"))?;
+            let rep_penalty = if attempt == 0 { 1.0f32 } else { 1.18f32 };
+            let mut tokens = base_prompt.clone();
+            let prompt_len = tokens.len();
+            let mut sum_logprob = 0.0f32;
+            let mut gen_steps = 0usize;
 
-            let ys = engine
-                .whisper
-                .decoder
-                .forward(&tokens_t, &audio_features, step == 0)
-                .map_err(|e| format!("Whisper decoder error: {e}"))?;
-
-            let (_, seq_len, _) = ys
-                .dims3()
-                .map_err(|e| format!("Whisper decoder dims error: {e}"))?;
-
-            let logits_t = engine
-                .whisper
-                .decoder
-                .final_linear(
-                    &ys.i((..1, seq_len - 1..))
-                        .map_err(|e| format!("Logits slice error: {e}"))?,
-                )
-                .and_then(|l| l.i((0, 0)))
-                .map_err(|e| format!("Whisper final projection error: {e}"))?;
-
-            let mut logits: Vec<f32> = logits_t
-                .to_vec1()
-                .map_err(|e| format!("Logits extraction error: {e}"))?;
-
-            for &sup in &engine.config.suppress_tokens {
-                if let Some(slot) = logits.get_mut(sup as usize) {
-                    *slot = f32::NEG_INFINITY;
+            for step in 0..max_decode_tokens {
+                if should_cancel.is_some_and(|f| f()) {
+                    return Err("Cancelled".to_string());
                 }
-            }
-            for &special in &[sot_token, no_timestamps_token] {
-                if let Some(slot) = logits.get_mut(special as usize) {
-                    *slot = f32::NEG_INFINITY;
+                let tokens_t = Tensor::new(tokens.as_slice(), device)
+                    .and_then(|t| t.unsqueeze(0))
+                    .map_err(|e| format!("Whisper token tensor error: {e}"))?;
+
+                let ys = engine
+                    .whisper
+                    .decoder
+                    .forward(&tokens_t, &audio_features, step == 0)
+                    .map_err(|e| format!("Whisper decoder error: {e}"))?;
+
+                let (_, seq_len, _) = ys
+                    .dims3()
+                    .map_err(|e| format!("Whisper decoder dims error: {e}"))?;
+
+                let logits_t = engine
+                    .whisper
+                    .decoder
+                    .final_linear(
+                        &ys.i((..1, seq_len - 1..))
+                            .map_err(|e| format!("Logits slice error: {e}"))?,
+                    )
+                    .and_then(|l| l.i((0, 0)))
+                    .map_err(|e| format!("Whisper final projection error: {e}"))?;
+
+                let mut logits: Vec<f32> = logits_t
+                    .to_vec1()
+                    .map_err(|e| format!("Logits extraction error: {e}"))?;
+
+                for &sup in &engine.config.suppress_tokens {
+                    if let Some(slot) = logits.get_mut(sup as usize) {
+                        *slot = f32::NEG_INFINITY;
+                    }
                 }
-            }
-
-            let next_token = logits
-                .iter()
-                .enumerate()
-                .max_by(|a, b| a.1.partial_cmp(b.1).unwrap_or(std::cmp::Ordering::Equal))
-                .map(|(idx, _)| idx as u32)
-                .unwrap_or(eot_token);
-
-            if next_token == eot_token {
-                break;
-            }
-
-            tokens.push(next_token);
-
-            if let Some(cb) = on_partial {
-                let gen_count = tokens.len() - prompt_len;
-                if gen_count == 1 || gen_count % 2 == 0 {
-                    if let Ok(decoded_so_far) = engine.tokenizer.decode(&tokens[prompt_len..], true)
-                    {
-                        let partial_trimmed = decoded_so_far.trim();
-                        let combined_partial = if transcript_parts.is_empty() {
-                            partial_trimmed.to_string()
-                        } else if partial_trimmed.is_empty() {
-                            transcript_parts.join(" ")
-                        } else {
-                            format!("{} {}", transcript_parts.join(" "), partial_trimmed)
-                        };
-                        if let Some(clean) = clean_preview_text(&combined_partial) {
-                            cb(&clean);
+                for &special in &[sot_token, no_timestamps_token] {
+                    if let Some(slot) = logits.get_mut(special as usize) {
+                        *slot = f32::NEG_INFINITY;
+                    }
+                }
+                if let Some(prev_tok) = sot_prev_token {
+                    if let Some(slot) = logits.get_mut(prev_tok as usize) {
+                        *slot = f32::NEG_INFINITY;
+                    }
+                }
+                if rep_penalty > 1.0 {
+                    for &seen_tok in tokens[prompt_len..].iter().rev().take(24) {
+                        if let Some(slot) = logits.get_mut(seen_tok as usize) {
+                            if slot.is_finite() {
+                                if *slot > 0.0 {
+                                    *slot /= rep_penalty;
+                                } else {
+                                    *slot *= rep_penalty;
+                                }
+                            }
                         }
+                    }
+                }
+
+                let max_logit = logits
+                    .iter()
+                    .copied()
+                    .filter(|v| v.is_finite())
+                    .fold(f32::NEG_INFINITY, f32::max);
+                let (next_token, next_logit) = logits
+                    .iter()
+                    .enumerate()
+                    .max_by(|a, b| a.1.partial_cmp(b.1).unwrap_or(std::cmp::Ordering::Equal))
+                    .map(|(idx, &val)| (idx as u32, val))
+                    .unwrap_or((eot_token, 0.0));
+
+                if next_token == eot_token {
+                    break;
+                }
+
+                if max_logit.is_finite() && next_logit.is_finite() {
+                    let sum_exp: f32 = logits
+                        .iter()
+                        .copied()
+                        .filter(|v| v.is_finite())
+                        .map(|v| (v - max_logit).exp())
+                        .sum();
+                    if sum_exp > 0.0 {
+                        let log_p = next_logit - (max_logit + sum_exp.ln());
+                        sum_logprob += log_p;
+                        gen_steps += 1;
+                    }
+                }
+
+                tokens.push(next_token);
+
+                if attempt == 0 {
+                    if let Some(cb) = on_partial {
+                        let gen_count = tokens.len() - prompt_len;
+                        if gen_count == 1 || gen_count % 2 == 0 {
+                            if let Ok(decoded_so_far) =
+                                engine.tokenizer.decode(&tokens[prompt_len..], true)
+                            {
+                                let partial_trimmed = decoded_so_far.trim();
+                                let combined_partial = if transcript_parts.is_empty() {
+                                    partial_trimmed.to_string()
+                                } else if partial_trimmed.is_empty() {
+                                    transcript_parts.join(" ")
+                                } else {
+                                    format!("{} {}", transcript_parts.join(" "), partial_trimmed)
+                                };
+                                if let Some(clean) = clean_preview_text(&combined_partial) {
+                                    cb(&clean);
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Prevent degenerate repetition loops on silence/noise
+                if tokens.len() >= prompt_len + 8 {
+                    let tail = &tokens[tokens.len() - 6..];
+                    if tail.windows(2).all(|w| w[0] == w[1]) {
+                        break;
                     }
                 }
             }
 
-            // Prevent degenerate repetition loops on silence/noise
-            if tokens.len() >= prompt_len + 8 {
-                let tail = &tokens[tokens.len() - 6..];
-                if tail.windows(2).all(|w| w[0] == w[1]) {
-                    break;
-                }
+            let generated = &tokens[prompt_len..];
+            let text = engine
+                .tokenizer
+                .decode(generated, true)
+                .map_err(|e| format!("Whisper tokenizer decode error: {e}"))?;
+            let trimmed = text.trim().to_string();
+            let avg_lp = if gen_steps > 0 {
+                sum_logprob / gen_steps as f32
+            } else {
+                0.0
+            };
+
+            if !trimmed.is_empty() && !is_whisper_hallucination(&trimmed, avg_lp) {
+                decoded_chunk = Some(trimmed);
+                break;
             }
         }
 
-        let generated = &tokens[prompt_len..];
-        let text = engine
-            .tokenizer
-            .decode(generated, true)
-            .map_err(|e| format!("Whisper tokenizer decode error: {e}"))?;
-        let trimmed = text.trim();
-        if !trimmed.is_empty() {
-            transcript_parts.push(trimmed.to_string());
+        if let Some(trimmed) = decoded_chunk {
+            transcript_parts.push(trimmed);
             if let Some(cb) = on_partial {
                 if let Some(clean) = clean_preview_text(&transcript_parts.join(" ")) {
                     cb(&clean);
@@ -722,6 +983,7 @@ fn mel_to_hz_slaney(mel: f64) -> f64 {
 fn transcribe_via_python_whisper_cli(
     settings: &AppSettings,
     wav_bytes: &[u8],
+    initial_prompt: Option<&str>,
 ) -> Result<String, String> {
     let temp_root = std::env::temp_dir().join(format!("promptforge-whisper-{}", Uuid::new_v4()));
     fs::create_dir_all(&temp_root)
@@ -742,6 +1004,10 @@ fn transcribe_via_python_whisper_cli(
         .arg("txt")
         .arg("--output_dir")
         .arg(&temp_root);
+
+    if let Some(p) = initial_prompt.map(str::trim).filter(|p| !p.is_empty()) {
+        cmd.arg("--initial_prompt").arg(p);
+    }
 
     let dev = settings.whisper_python_device.trim().to_lowercase();
     if dev == "cuda" || dev == "cpu" {
@@ -773,6 +1039,7 @@ fn transcribe_via_python_whisper_cli(
 fn transcribe_via_faster_whisper_cuda(
     settings: &AppSettings,
     wav_bytes: &[u8],
+    initial_prompt: Option<&str>,
 ) -> Result<String, String> {
     let temp_root = std::env::temp_dir().join(format!("promptforge-fw-{}", Uuid::new_v4()));
     fs::create_dir_all(&temp_root)
@@ -783,17 +1050,22 @@ fn transcribe_via_faster_whisper_cuda(
         .map_err(|e| format!("Failed writing temp WAV for faster-whisper: {e}"))?;
 
     let model = lookup_model_spec(&settings.whisper_model).id;
+    let prompt_arg = initial_prompt.unwrap_or("").trim().to_string();
     let py_script = r#"
 import sys
 from faster_whisper import WhisperModel
-model_name, wav_path = sys.argv[1], sys.argv[2]
+model_name, wav_path, init_prompt = sys.argv[1], sys.argv[2], sys.argv[3]
 model = WhisperModel(model_name, device="cuda", compute_type="float16")
-segments, _ = model.transcribe(wav_path, language="en", beam_size=1)
+segments, _ = model.transcribe(wav_path, language="en", beam_size=1, initial_prompt=init_prompt or None)
 print(" ".join(seg.text.strip() for seg in segments if seg.text.strip()))
 "#;
 
     let mut cmd = Command::new("python");
-    cmd.arg("-c").arg(py_script).arg(model).arg(&wav_path);
+    cmd.arg("-c")
+        .arg(py_script)
+        .arg(model)
+        .arg(&wav_path)
+        .arg(prompt_arg);
     suppress_window(&mut cmd);
     let output = cmd.output().map_err(|e| {
         let _ = fs::remove_dir_all(&temp_root);
@@ -851,5 +1123,37 @@ mod tests {
             clean_preview_text(" [BLANK_AUDIO] build a melee combat system (silence)"),
             Some("build a melee combat system".to_string())
         );
+    }
+
+    #[test]
+    fn suppresses_hallucinations_and_tracks_local_agreement() {
+        let short_loop = "Thank you for watching. ".repeat(3);
+        let long_loop = "Thank you for watching. ".repeat(10);
+        assert!(gzip_compression_ratio(&long_loop) > 2.4);
+        assert!(is_whisper_hallucination(&short_loop, -0.3));
+        assert!(is_whisper_hallucination(&long_loop, -0.3));
+        assert!(is_whisper_hallucination("normal short sentence", -1.4));
+        assert!(!is_whisper_hallucination(
+            "Optimize the Rust port to run cleanly at 60 FPS native",
+            -0.25
+        ));
+
+        let prompt = build_whisper_initial_prompt(None, &["CombatStatechart".to_string()]);
+        assert!(prompt.contains("CombatStatechart"));
+        assert!(prompt.contains("Global Illumination"));
+        assert!(prompt.len() <= 700);
+
+        let mut tracker = LocalAgreementTracker::default();
+        let (c1, t1) = tracker.update("Optimize the Rust");
+        assert_eq!(c1, "");
+        assert_eq!(t1, "Optimize the Rust");
+
+        let (c2, t2) = tracker.update("Optimize the Rust port to 60");
+        assert_eq!(c2, "Optimize the Rust");
+        assert_eq!(t2, "port to 60");
+
+        let (c3, t3) = tracker.update("Optimize the Rust port to 60 FPS native");
+        assert_eq!(c3, "Optimize the Rust port to 60");
+        assert_eq!(t3, "FPS native");
     }
 }
