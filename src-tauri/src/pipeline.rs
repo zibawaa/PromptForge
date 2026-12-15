@@ -8,8 +8,8 @@ use uuid::Uuid;
 use crate::domains::{self, DomainPack};
 use crate::models::{
     AppSettings, DictionaryMatch, EngineProfile, GameBrief, IntentAnalysis, MemoryStore,
-    PipelineProgress, PromptBlock, PstackSkill, ResearchBrief, SynthesizeRequest, SynthesizeResult,
-    VideoBrief, WordingUpgrade,
+    PipelineProgress, PromptBlock, PstackSkill, ResearchBrief, SkillEvaluation, SynthesizeRequest,
+    SynthesizeResult, VideoBrief, WordingUpgrade,
 };
 use crate::{dictionary, llm_profiles, memory, pstack, repair, research, storage, wording};
 
@@ -221,17 +221,28 @@ pub async fn synthesize_prompt(
     };
 
     // =========================================================================
-    // STAGE 2: pstack Skill Matching + Engine Symbol Selection
+    // STAGE 2: Full cursor/plugins Skill Applicability Evaluation + Engine Symbols
     // =========================================================================
     emit_progress(
         app,
         "skills",
-        "Matching pstack Playbooks & Engine Symbols",
-        "Extracting directives from pstack/skills and matching local engine keywords...",
+        "Evaluating All Cursor Plugin Skills",
+        &format!(
+            "Checking all {} built-in/synced skills for applicability...",
+            all_skills.len()
+        ),
         45,
     );
 
-    let matched_skills = select_skills(&req_mut, &intent, all_skills, &mem);
+    let (matched_skills, skill_evaluations) = evaluate_all_skills_for_request(
+        effective_input,
+        &req_mut,
+        &intent,
+        effective_level,
+        settings.strict_unslop,
+        all_skills,
+        &mem,
+    );
     let matched_skill_names: Vec<String> = matched_skills.iter().map(|s| s.id.clone()).collect();
 
     let excluded_set: HashSet<String> = req_mut
@@ -338,7 +349,9 @@ pub async fn synthesize_prompt(
             injected_keywords.len()
         ),
         format!(
-            "Applied pstack engineering playbooks: {}.",
+            "Evaluated all {} cursor/plugins skills automatically; applied {}: {}.",
+            skill_evaluations.len(),
+            matched_skill_names.len(),
             matched_skill_names.join(", ")
         ),
     ];
@@ -367,6 +380,7 @@ pub async fn synthesize_prompt(
         intent,
         research: research_brief,
         matched_skills: matched_skill_names,
+        skill_evaluations,
         engine_keywords_used,
         injected_keywords,
         wording_upgrades: all_upgrades,
@@ -396,66 +410,27 @@ pub async fn synthesize_prompt(
     Ok(result)
 }
 
-fn select_skills(
+fn evaluate_all_skills_for_request(
+    effective_input: &str,
     req: &SynthesizeRequest,
     intent: &IntentAnalysis,
+    complexity: u8,
+    strict_unslop: bool,
     all_skills: &[PstackSkill],
     mem: &MemoryStore,
-) -> Vec<PstackSkill> {
-    if !req.auto_select_skills && !req.selected_skill_ids.is_empty() {
-        let wanted: HashSet<String> = req
-            .selected_skill_ids
-            .iter()
-            .map(|s| s.to_lowercase())
-            .collect();
-        return all_skills
-            .iter()
-            .filter(|s| wanted.contains(&s.id.to_lowercase()))
-            .cloned()
-            .collect();
-    }
-
-    let refinement_str = req.refinement_instruction.as_deref().unwrap_or("");
-    let refinement_lower = refinement_str.to_lowercase();
-    let combined_query = format!(
-        "{} {} {} {}",
-        req.transcript,
-        intent.sub_domain,
-        intent.implicit_requirements.join(" "),
-        refinement_str
-    );
-    let mut candidates = pstack::match_skills_for_mode(
-        &combined_query,
+) -> (Vec<PstackSkill>, Vec<SkillEvaluation>) {
+    let query_text = format!("{effective_input} {}", intent.sub_domain);
+    pstack::evaluate_all_skills(
+        &query_text,
         &intent.detected_domain,
         &req.target_mode,
+        complexity,
+        strict_unslop,
+        req.refinement_instruction.as_deref(),
         all_skills,
-        8,
-    );
-    candidates.sort_by(|a, b| {
-        memory::skill_boost(mem, &b.id).cmp(&memory::skill_boost(mem, &a.id))
-    });
-
-    // Force-include any pstack skill invoked explicitly via slash command in refinement_instruction
-    if !refinement_lower.is_empty() {
-        let mut forced = Vec::new();
-        for skill in all_skills {
-            let cmd = format!("/{}", skill.id.to_lowercase());
-            if refinement_lower.contains(&cmd)
-                && !forced.iter().any(|s: &PstackSkill| s.id == skill.id)
-            {
-                forced.push(skill.clone());
-            }
-        }
-        for c in candidates {
-            if !forced.iter().any(|s| s.id == c.id) {
-                forced.push(c);
-            }
-        }
-        candidates = forced;
-    }
-
-    candidates.truncate(5);
-    candidates
+        mem,
+        6,
+    )
 }
 
 fn select_engine_keywords(

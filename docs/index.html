@@ -755,12 +755,12 @@
             INSTALLER: <span id="meta-filename" class="meta-val">PromptForge_0.1.0_x64-setup.exe</span>
           </div>
           <div>
-            SIZE: <span id="meta-size" class="meta-val tabular">5.23 MiB</span>
+            SIZE: <span id="meta-size" class="meta-val tabular">5.24 MiB</span>
           </div>
           <div style="display: flex; align-items: center; gap: 8px">
             <span>
               SHA-256:
-              <span id="meta-sha" class="meta-val mono">a0c8d2bb0261daeb575d487fb6755fe4ea1f770b1acf9ce87bf9d2cbf5795abb</span>
+              <span id="meta-sha" class="meta-val mono">0eb929e925075a0605d91cd5cdaffe0205eb331f9dc849075418c9ba86f367d3</span>
             </span>
             <button id="copy-sha-btn" type="button" class="copy-btn">
               COPY SHA-256
@@ -817,10 +817,10 @@
         <div class="ai-tabs" role="tablist" aria-label="Target AI formatting">
           <span class="aitab-lbl">TARGET AI:</span>
           <button type="button" class="aitab active" data-ai="claude">CLAUDE (XML)</button>
-          <button type="button" class="aitab" data-ai="chatgpt">CHATGPT / GPT-5 / o3</button>
+          <button type="button" class="aitab" data-ai="chatgpt">CHATGPT (MARKDOWN)</button>
           <button type="button" class="aitab" data-ai="gemini">GEMINI (PTCF)</button>
-          <button type="button" class="aitab" data-ai="deepseek">DEEPSEEK (R1/V3)</button>
-          <button type="button" class="aitab" data-ai="kimi">KIMI (K2 4-BLOCK)</button>
+          <button type="button" class="aitab" data-ai="deepseek">DEEPSEEK (ZERO-SHOT)</button>
+          <button type="button" class="aitab" data-ai="kimi">KIMI (4-BLOCK)</button>
           <button type="button" class="aitab" data-ai="video_ai">VIDEO AI</button>
         </div>
 
@@ -890,15 +890,17 @@
               <div class="card-icon">
                 <img src="assets/icons/engine.png" alt="" />
               </div>
-              <div class="card-title">04 ENGINE SCANNER &amp; PSTACK</div>
+              <div class="card-title">04 ENGINE SCANNER &amp; AUTO-SKILLS</div>
             </div>
             <p>
               Scans any local game engine or codebase (respecting
-              <code>.gitignore</code>), injects real symbols, and applies 27
-              built-in <code>pstack</code> skills &amp; modifiers
-              (<code>/sharpen</code>, <code>/reframe</code>,
-              <code>/interrogate</code>, <code>/statechart</code>,
-              <code>/arena</code>).
+              <code>.gitignore</code>), injects real symbols, and automatically
+              evaluates all 44 skills from <code>cursor/plugins</code> on every
+              run (<code>architect</code>, <code>statechart</code>,
+              <code>tdd</code>, <code>verify-this</code>,
+              <code>thermo-nuclear-review</code>,
+              <code>principle-the-algorithm</code>) with an inspected
+              applicability trace.
             </p>
           </article>
 
@@ -1051,12 +1053,12 @@
 
     <script>
       const AI_LABELS = {
-        claude: "CLAUDE (ANTHROPIC · SEMANTIC XML)",
-        chatgpt: "CHATGPT / GPT-5 / o3 (AFFIRMATIVE MARKDOWN)",
+        claude: "CLAUDE (SEMANTIC XML)",
+        chatgpt: "CHATGPT (AFFIRMATIVE MARKDOWN)",
         gemini: "GOOGLE GEMINI (PTCF · TASK-BEFORE-CONTEXT)",
-        deepseek: "DEEPSEEK R1 / V3 (ZERO-SHOT DIRECT)",
-        kimi: "KIMI K2 (4-BLOCK + EDGE-CASE CHECK)",
-        video_ai: "VIDEO AI (VEO 3 / SORA / KLING / RUNWAY)",
+        deepseek: "DEEPSEEK (ZERO-SHOT DIRECT)",
+        kimi: "KIMI (4-BLOCK + EDGE-CASE CHECK)",
+        video_ai: "VIDEO AI (NATURAL SHOT PROSE)",
       };
 
       const PREVIEWS = {

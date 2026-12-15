@@ -48,7 +48,13 @@ fn write_json_atomic<T: Serialize + ?Sized>(path: &Path, value: &T) -> Result<()
 }
 
 pub fn load_settings() -> AppSettings {
-    read_json_or_default(&config_dir().join("settings.json"))
+    let mut settings: AppSettings = read_json_or_default(&config_dir().join("settings.json"));
+    if settings.pstack_repo.eq_ignore_ascii_case("cursor/plugins")
+        && settings.pstack_path.trim() == "pstack/skills"
+    {
+        settings.pstack_path = String::new();
+    }
+    settings
 }
 
 pub fn save_settings(settings: &AppSettings) -> Result<(), String> {
@@ -168,13 +174,8 @@ pub fn default_recipes() -> Vec<StudioRecipe> {
             engine_profile_id: None,
             complexity_override: Some(4),
             target_mode: "coding_agent".to_string(),
-            skill_ids: vec![
-                "architect".to_string(),
-                "benchmark-checklist".to_string(),
-                "show-me-your-work".to_string(),
-                "unslop".to_string(),
-            ],
-            auto_select_skills: false,
+            skill_ids: Vec::new(),
+            auto_select_skills: true,
             enable_web_research: true,
             is_builtin: true,
         },
@@ -184,13 +185,8 @@ pub fn default_recipes() -> Vec<StudioRecipe> {
             engine_profile_id: None,
             complexity_override: Some(4),
             target_mode: "creative_visual".to_string(),
-            skill_ids: vec![
-                "poteto-mode".to_string(),
-                "statechart".to_string(),
-                "principle-experience-first".to_string(),
-                "unslop".to_string(),
-            ],
-            auto_select_skills: false,
+            skill_ids: Vec::new(),
+            auto_select_skills: true,
             enable_web_research: true,
             is_builtin: true,
         },
@@ -200,13 +196,8 @@ pub fn default_recipes() -> Vec<StudioRecipe> {
             engine_profile_id: None,
             complexity_override: Some(5),
             target_mode: "deep_spec".to_string(),
-            skill_ids: vec![
-                "architect".to_string(),
-                "principle-model-the-domain".to_string(),
-                "principle-prove-it-works".to_string(),
-                "unslop".to_string(),
-            ],
-            auto_select_skills: false,
+            skill_ids: Vec::new(),
+            auto_select_skills: true,
             enable_web_research: false,
             is_builtin: true,
         },
@@ -216,13 +207,8 @@ pub fn default_recipes() -> Vec<StudioRecipe> {
             engine_profile_id: None,
             complexity_override: Some(3),
             target_mode: "coding_agent".to_string(),
-            skill_ids: vec![
-                "tdd".to_string(),
-                "how".to_string(),
-                "principle-fix-root-causes".to_string(),
-                "show-me-your-work".to_string(),
-            ],
-            auto_select_skills: false,
+            skill_ids: Vec::new(),
+            auto_select_skills: true,
             enable_web_research: false,
             is_builtin: true,
         },
@@ -232,13 +218,8 @@ pub fn default_recipes() -> Vec<StudioRecipe> {
             engine_profile_id: None,
             complexity_override: Some(4),
             target_mode: "deep_spec".to_string(),
-            skill_ids: vec![
-                "sharpen".to_string(),
-                "reframe".to_string(),
-                "in-your-own-words".to_string(),
-                "unslop".to_string(),
-            ],
-            auto_select_skills: false,
+            skill_ids: Vec::new(),
+            auto_select_skills: true,
             enable_web_research: true,
             is_builtin: true,
         },
@@ -248,12 +229,8 @@ pub fn default_recipes() -> Vec<StudioRecipe> {
             engine_profile_id: None,
             complexity_override: Some(4),
             target_mode: "coding_agent".to_string(),
-            skill_ids: vec![
-                "interrogate".to_string(),
-                "blast-radius".to_string(),
-                "principle-prove-it-works".to_string(),
-            ],
-            auto_select_skills: false,
+            skill_ids: Vec::new(),
+            auto_select_skills: true,
             enable_web_research: false,
             is_builtin: true,
         },
@@ -263,8 +240,8 @@ pub fn default_recipes() -> Vec<StudioRecipe> {
             engine_profile_id: None,
             complexity_override: Some(3),
             target_mode: "video_production".to_string(),
-            skill_ids: vec!["unslop".to_string()],
-            auto_select_skills: false,
+            skill_ids: Vec::new(),
+            auto_select_skills: true,
             enable_web_research: false,
             is_builtin: true,
         },

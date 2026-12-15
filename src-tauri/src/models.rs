@@ -47,7 +47,7 @@ impl Default for AppSettings {
             strict_unslop: true,
             pstack_repo: "cursor/plugins".to_string(),
             pstack_branch: "main".to_string(),
-            pstack_path: "pstack/skills".to_string(),
+            pstack_path: String::new(),
             github_token: None,
             selected_mic: None,
             hotkey: "CommandOrControl+Shift+Space".to_string(),
@@ -187,6 +187,17 @@ impl Default for SynthesizeRequest {
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(default)]
+pub struct SkillEvaluation {
+    pub skill_id: String,
+    pub skill_name: String,
+    pub plugin: String,
+    pub applicable: bool,
+    pub score: i32,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
 pub struct SynthesizeResult {
     pub id: String,
     pub created_at: String,
@@ -195,6 +206,7 @@ pub struct SynthesizeResult {
     pub intent: IntentAnalysis,
     pub research: Option<ResearchBrief>,
     pub matched_skills: Vec<String>,
+    pub skill_evaluations: Vec<SkillEvaluation>,
     pub engine_keywords_used: Vec<String>,
     pub injected_keywords: Vec<String>,
     pub wording_upgrades: Vec<WordingUpgrade>,

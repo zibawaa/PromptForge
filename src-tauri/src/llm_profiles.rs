@@ -2,12 +2,12 @@ use crate::models::{IntentAnalysis, PromptBlock};
 
 pub fn target_ai_label(id: &str) -> &'static str {
     match id.trim().to_ascii_lowercase().as_str() {
-        "claude" => "Claude (Anthropic · Semantic XML)",
-        "chatgpt" => "ChatGPT / GPT-5 / o3 (OpenAI · Affirmative Markdown)",
+        "claude" => "Claude (Semantic XML)",
+        "chatgpt" => "ChatGPT (Affirmative Markdown)",
         "gemini" => "Google Gemini (PTCF · Task-Before-Context)",
-        "deepseek" => "DeepSeek R1 / V3 (Zero-Shot Direct · No CoT Override)",
-        "kimi" => "Kimi K2 (Moonshot · 4-Block + Edge-Case Check)",
-        "video_ai" => "Video AI (Veo 3 / Sora / Kling / Runway · Natural Shot Prose)",
+        "deepseek" => "DeepSeek (Zero-Shot Direct · No CoT Override)",
+        "kimi" => "Kimi (4-Block + Edge-Case Check)",
+        "video_ai" => "Video AI (Natural Shot Prose)",
         _ => "Universal / Other AI",
     }
 }
@@ -165,7 +165,7 @@ pub fn format_blocks_for_target_ai(
             })
             .collect(),
 
-        // OpenAI GPT-5 / o3 / ChatGPT: Developer Markdown (# Identity / # Instructions / <context> delimiters / affirmative phrasing / no CoT forcing)
+        // ChatGPT (OpenAI): Developer Markdown (# Identity / # Instructions / <context> delimiters / affirmative phrasing / no CoT forcing)
         "chatgpt" => {
             let mut out = Vec::new();
             let role = find_block_body(&blocks, "role");
@@ -322,7 +322,7 @@ pub fn format_blocks_for_target_ai(
             out
         }
 
-        // DeepSeek R1 / V3: Direct zero-shot user message without persona fluff, few-shot examples, or manual CoT overrides
+        // DeepSeek: Direct zero-shot user message without persona fluff, few-shot examples, or manual CoT overrides
         "deepseek" => {
             let mut out = Vec::new();
             if let Some(i) = find_block_body(&blocks, "intent") {
@@ -381,7 +381,7 @@ pub fn format_blocks_for_target_ai(
             out
         }
 
-        // Moonshot Kimi K2: 4-Block Front-Loaded Structure + Edge-Case / Assumptions Safety Valve
+        // Moonshot Kimi: 4-Block Front-Loaded Structure + Edge-Case / Assumptions Safety Valve
         "kimi" => {
             let mut out = Vec::new();
             let role_line = find_block_body(&blocks, "role").unwrap_or_default();
@@ -561,5 +561,19 @@ mod tests {
         }];
         let out = join(&format_blocks_for_target_ai("video_ai", vid_blocks, &intent, true));
         assert!(out.starts_with("Create a 15s 3D CGI video"));
+    }
+
+    #[test]
+    fn uses_model_agnostic_family_labels() {
+        assert!(target_ai_label("chatgpt").contains("ChatGPT"));
+        for id in ["chatgpt", "deepseek", "kimi", "video_ai"] {
+            let lbl = target_ai_label(id);
+            for banned in ["GPT-5", "GPT-4", "o3", "R1", "V3", "K2", "Veo 3"] {
+                assert!(
+                    !lbl.contains(banned),
+                    "target_ai_label('{id}') unexpectedly contained '{banned}': {lbl}"
+                );
+            }
+        }
     }
 }

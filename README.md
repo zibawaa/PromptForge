@@ -16,8 +16,8 @@ Turn rough, stuttered speech or plain ideas into high-precision, practitioner-gr
 | Installer | [`PromptForge_0.1.0_x64-setup.exe`](https://github.com/zibawaa/PromptForge/releases/latest/download/PromptForge_0.1.0_x64-setup.exe) |
 | Checksums | [`SHA256SUMS.txt`](https://github.com/zibawaa/PromptForge/releases/latest/download/SHA256SUMS.txt) |
 | Platform | Windows 10 / 11 (`x64`) |
-| Size | `5.23 MiB (5,480,556 bytes)` |
-| SHA-256 | `a0c8d2bb0261daeb575d487fb6755fe4ea1f770b1acf9ce87bf9d2cbf5795abb` |
+| Size | `5.24 MiB (5,492,591 bytes)` |
+| SHA-256 | `0eb929e925075a0605d91cd5cdaffe0205eb331f9dc849075418c9ba86f367d3` |
 
 ---
 
@@ -31,11 +31,11 @@ Turn rough, stuttered speech or plain ideas into high-precision, practitioner-gr
 ### 2. Target AI Prompt Formatting (`Claude`, `ChatGPT`, `Gemini`, `DeepSeek`, `Kimi`, `Video AI`)
 PromptForge adapts the synthesized output to match how each target model responds best:
 - **Claude (Anthropic):** Semantic XML tags (`<role>`, `<game_context>`, `<objective>`, `<codebase_context>`, `<technical_requirements>`, `<constraints>`, `<verification>`).
-- **ChatGPT / GPT-5 / o3 (OpenAI):** Hierarchical Markdown (`# Identity`, `# Game Context`, `# Instructions`, `<context>` delimiters, affirmative constraint framing, zero forced chain-of-thought overrides).
+- **ChatGPT (OpenAI):** Affirmative Markdown (`# Identity`, `# Game Context`, `# Instructions`, `<context>` delimiters, affirmative constraint framing, zero forced chain-of-thought overrides).
 - **Google Gemini:** PTCF layout (`## Persona`, `## Task`, `## Critical Constraints` placed *before* `## Grounding Context`, plus explicit output schema).
-- **DeepSeek R1 / V3:** Concise zero-shot direct framing with zero few-shot examples or step-by-step CoT overrides.
-- **Kimi K2 (Moonshot):** Front-loaded 4-block structure (`Objective`, `Verified Context`, `Constraints`, `Output Schema`) plus the assumptions/edge-case check.
-- **Video AI (Veo 3 / Sora / Kling / Runway):** Ready-to-paste natural-language shot prose starting directly with `"Create a ..."` plus positive continuity cues.
+- **DeepSeek:** Concise zero-shot direct framing with zero few-shot examples or step-by-step CoT overrides.
+- **Kimi (Moonshot):** Front-loaded 4-block structure (`Objective`, `Verified Context`, `Constraints`, `Output Schema`) plus the assumptions/edge-case check.
+- **Video AI:** Ready-to-paste natural-language shot prose starting directly with `"Create a ..."` plus positive continuity cues.
 
 ### 3. Game & Engine Context Brief + Popup Questions
 - Detects combat/game/engine requests (for example, *"a combat system that feels snappy"*) and asks what game you are building, what the player does, engine/language stack, and core features/feel pillars via popups and the **01C // GAME & ENGINE CONTEXT BRIEF** panel.
@@ -55,24 +55,15 @@ When you describe a trailer, animation, commercial, cutscene, or video prompt—
 - Surfaces interactive clarification popups (for example, resolving `"bouncing light"` to **Global Illumination (GI)** or missing video parameters) with one-click injection into the final prompt.
 - Highlights vague filler terms (`tight`, `cool`, `realistic`, `fast`) inline with dotted underlines and click-to-swap engineering terminology.
 
-### 3. Video Director & Storyboard Builder
-When you describe a trailer, animation, commercial, cutscene, or video prompt—or switch to **MODE: VIDEO DIRECTOR**—PromptForge opens an interactive production brief asking for:
-- **Dimension:** `3D CGI`, `2D ANIMATION`, `2.5D PARALLAX`, `LIVE-ACTION`, or `MIXED MEDIA`
-- **Visual Style:** `Photorealistic Cinema`, `Anime / Cel-Shaded`, `Unreal Engine 5`, `Stylized 3D`, `Motion Graphics`, `Vintage 35mm Film`, `Stop-Motion / Clay`, `Graphic Novel / Ink`, or custom style
-- **Color Palette & Lighting Mood:** Palette presets + custom color script + lighting contrast direction
-- **Action & Camera Motion:** Narrative sequence description plus dolly, tracking, orbital, handheld, aerial, whip-pan, or locked camera choreography
-- **Storyboard:** Either auto-generate a 4-beat timecoded shot breakdown or enter custom shots (`Time / Beat`, `Visual & What Happens`, `Camera & Transition`)
-- **Format & Audio:** Aspect ratio (`16:9`, `9:16`, `2.39:1`, `1:1`), duration, FPS cadence, and sound/foley direction
-
-### 4. Local Engine Scanner & Expanded `pstack` Integration
+### 6. Local Engine Scanner & Auto-Evaluated `cursor/plugins` Skills
 - **Engine Folder Scanner:** Indexes local codebases (respecting `.gitignore`) to ground prompts in real project subsystems, file paths, and symbols.
-- **27 Built-In `pstack` Skills & Playbooks:** Distilled directly from `cursor/plugins/pstack` (`poteto-mode`, `architect`, `statechart`, `interrogate`, `sharpen`, `reframe`, `in-your-own-words`, `arena`, `benchmark-checklist`, `no-prose`, `tdd`, `unslop`, plus core engineering principles) — plus live GitHub syncing and one-click `/SHARPEN`, `/REFRAME`, `/INTERROGATE`, `/IN-YOUR-OWN-WORDS`, `/ARENA PROTOTYPE`, and `/NO-PROSE` prompt modifiers.
+- **44 Built-In Skills Across [`cursor/plugins`](https://github.com/cursor/plugins/tree/main):** Automatically evaluates every single skill on every prompt (`pstack`, `cursor-team-kit`, `dyl-stack`, `thermos`, `ralph-loop`, and `advisor`) to apply only the truly relevant playbooks (`architect`, `statechart`, `tdd`, `verify-this`, `benchmark-checklist`, `thermo-nuclear-review`, `principle-the-algorithm`, etc.) without manual toggling — plus a full per-prompt `AUTO-EVALUATED SKILLS` inspection trace.
 - **Zero-Key Web Research (Optional):** Queries public search snippets for domain-specific terminology when enabled.
 
-### 5. Floating Mini-HUD & Auto-Paste (`Ctrl+Shift+Space`)
+### 7. Floating Mini-HUD & Auto-Paste (`Ctrl+Shift+Space`)
 - Summon a compact `640x128` always-on-top monochrome voice bar over any IDE or editor with `Ctrl+Shift+Space` (customizable), dictate an idea, and auto-paste the synthesized master prompt directly at your cursor.
 
-### 6. Built-In Community Prompt Hub & Adaptive Memory
+### 8. Built-In Community Prompt Hub & Adaptive Memory
 - Learns locally from accepted popups, precision word swaps, speech repairs, copies, and worked/failed feedback outcomes.
 - Connects exclusively to the built-in PromptForge Community Hub database (`supabase/schema.sql`) to browse, search, upvote, copy, and share top prompts and crowd-sourced speech repair rules.
 

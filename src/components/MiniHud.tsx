@@ -67,7 +67,7 @@ export const MiniHud: React.FC = () => {
         target_mode: "coding_agent",
         engine_profile_id: activeProfileId,
         enable_web_research: false,
-        selected_skill_ids: ["poteto-mode", "architect", "unslop"],
+        selected_skill_ids: [],
         auto_select_skills: true,
         extra_keywords: allExtra,
         excluded_keywords: out.voice_commands?.excluded_keywords ?? [],

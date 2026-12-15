@@ -108,6 +108,7 @@ export const PromptOutput: React.FC<PromptOutputProps> = ({
   const [published, setPublished] = useState(false);
   const [newKw, setNewKw] = useState("");
   const [refineText, setRefineText] = useState("");
+  const [showSkillEval, setShowSkillEval] = useState(false);
   const [showResearch, setShowResearch] = useState(false);
   const [disabledIds, setDisabledIds] = useState<Record<string, boolean>>({});
 
@@ -497,33 +498,6 @@ export const PromptOutput: React.FC<PromptOutputProps> = ({
           </pre>
         )}
 
-        {/* One-Click pstack Prompt Modifiers */}
-        <div className="flex flex-wrap items-center gap-1.5 border-t border-[var(--line)] bg-[#161616] px-5 py-2.5">
-          <span className="mr-1 font-mono text-[9.5px] tracking-[0.14em] text-[var(--ink-3)] uppercase">
-            PSTACK MODIFIERS:
-          </span>
-          {(
-            [
-              ["/SHARPEN", "/sharpen Make deeper, not bigger"],
-              ["/REFRAME", "/reframe Upgrade with ranked expert terms"],
-              ["/INTERROGATE", "/interrogate Challenge & require proven run findings"],
-              ["/IN-YOUR-OWN-WORDS", "/in-your-own-words Restate goal in plain English first"],
-              ["/ARENA PROTOTYPE", "/arena Prototype competing options before choosing"],
-              ["/NO-PROSE", "/no-prose Strip filler and use binary pass/fail Done Checks"],
-            ] as const
-          ).map(([label, cmd]) => (
-            <button
-              key={label}
-              type="button"
-              disabled={isSynthesizing}
-              onClick={() => onRefine(cmd)}
-              className="border border-[var(--line)] bg-[#0A0A0A] px-2.5 py-1 font-mono text-[9.5px] tracking-[0.08em] text-[var(--ink-2)] uppercase transition-colors hover:border-[#EBEBEB] hover:bg-[#EBEBEB] hover:text-[#0A0A0A] disabled:opacity-35"
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-
         {/* Refinement Bar */}
         <form
           onSubmit={handleRefineSubmit}
@@ -546,6 +520,68 @@ export const PromptOutput: React.FC<PromptOutputProps> = ({
           </button>
         </form>
       </div>
+
+      {/* Collapsible Auto-Evaluated Cursor Plugins Skills Trace */}
+      {result.skill_evaluations && result.skill_evaluations.length > 0 && (
+        <div className="border border-[var(--line)] bg-[#161616]">
+          <button
+            type="button"
+            onClick={() => setShowSkillEval((v) => !v)}
+            className="flex w-full items-center justify-between px-5 py-3 text-left font-mono text-[11px] tracking-[0.1em] text-[var(--ink-2)] uppercase transition-colors hover:text-[#EBEBEB]"
+          >
+            <span>
+              AUTO-EVALUATED SKILLS ·{" "}
+              {result.skill_evaluations.filter((e) => e.applicable).length}/
+              {result.skill_evaluations.length} APPLICABLE (CLICK TO INSPECT)
+            </span>
+            {showSkillEval ? (
+              <ChevronUp className="h-3.5 w-3.5" />
+            ) : (
+              <ChevronDown className="h-3.5 w-3.5" />
+            )}
+          </button>
+
+          {showSkillEval && (
+            <div className="max-h-[340px] divide-y divide-[var(--line)] overflow-y-auto border-t border-[var(--line)] bg-[#0A0A0A]">
+              {result.skill_evaluations.map((ev) => (
+                <div
+                  key={ev.skill_id}
+                  className="flex flex-wrap items-center justify-between gap-2 px-5 py-2.5 text-xs"
+                >
+                  <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
+                    <span
+                      className={`border px-1.5 py-0.5 text-[9.5px] uppercase ${
+                        ev.applicable
+                          ? "border-[#EBEBEB] bg-[#EBEBEB] text-[#0A0A0A]"
+                          : "border-[var(--line)] bg-[#161616] text-[var(--ink-3)]"
+                      }`}
+                    >
+                      {ev.applicable ? "APPLIED" : "SKIPPED"}
+                    </span>
+                    <span
+                      className={
+                        ev.applicable ? "text-[#EBEBEB]" : "text-[var(--ink-2)]"
+                      }
+                    >
+                      /{ev.skill_id}
+                    </span>
+                    <span className="border border-[var(--line)] bg-[#161616] px-1.5 py-0.5 text-[9px] text-[var(--ink-3)] uppercase">
+                      {ev.plugin}
+                    </span>
+                  </div>
+                  <span
+                    className={`font-mono text-[10.5px] ${
+                      ev.applicable ? "text-[var(--ink-2)]" : "text-[var(--ink-3)]"
+                    }`}
+                  >
+                    {ev.reason}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Collapsible Live Web Research Sources */}
       {result.research && (

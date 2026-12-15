@@ -399,10 +399,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </div>
       </div>
 
-      {/* Section 3: pstack + Hotkey */}
+      {/* Section 3: cursor/plugins + Hotkey */}
       <div className="space-y-3 border border-[var(--line)] bg-[#0A0A0A] p-4">
         <h3 className="font-mono text-[10px] tracking-[0.14em] text-[var(--ink-2)] uppercase">
-          3. GITHUB PSTACK/SKILLS &amp; GLOBAL HOTKEY
+          3. GITHUB CURSOR/PLUGINS SKILLS &amp; GLOBAL HOTKEY
         </h3>
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="block space-y-1 text-xs">
@@ -424,6 +424,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               type="text"
               value={form.pstack_path}
               onChange={(e) => setForm({ ...form, pstack_path: e.target.value })}
+              placeholder="(blank = entire cursor/plugins repo)"
               className="w-full border border-[var(--line)] bg-[#161616] px-3 py-2 font-mono text-xs text-[#EBEBEB] outline-none focus:border-[var(--line-strong)]"
             />
           </label>

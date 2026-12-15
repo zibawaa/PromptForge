@@ -51,7 +51,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   strict_unslop: true,
   pstack_repo: "cursor/plugins",
   pstack_branch: "main",
-  pstack_path: "pstack/skills",
+  pstack_path: "",
   github_token: null,
   selected_mic: null,
   hotkey: "CommandOrControl+Shift+Space",
@@ -124,12 +124,6 @@ export function App() {
   const [gameBriefDismissed, setGameBriefDismissed] = useState(false);
   const [activeProfileId, setActiveProfileId] = useState<string | null>(null);
   const [enableWebResearch, setEnableWebResearch] = useState(true);
-  const [autoSelectSkills, setAutoSelectSkills] = useState(true);
-  const [selectedSkillIds, setSelectedSkillIds] = useState<string[]>([
-    "poteto-mode",
-    "architect",
-    "unslop",
-  ]);
   const [extraKeywords, setExtraKeywords] = useState<string[]>([]);
   const [excludedKeywords, setExcludedKeywords] = useState<string[]>([]);
 
@@ -350,8 +344,8 @@ export function App() {
         target_mode: targetMode,
         engine_profile_id: activeProfileId,
         enable_web_research: enableWebResearch,
-        selected_skill_ids: selectedSkillIds,
-        auto_select_skills: autoSelectSkills,
+        selected_skill_ids: [],
+        auto_select_skills: true,
         extra_keywords: opts?.nextExtra ?? extraKeywords,
         excluded_keywords: opts?.nextExcluded ?? excludedKeywords,
         refinement_instruction: opts?.refinementInstruction ?? null,
@@ -379,8 +373,6 @@ export function App() {
       targetMode,
       activeProfileId,
       enableWebResearch,
-      selectedSkillIds,
-      autoSelectSkills,
       extraKeywords,
       excludedKeywords,
       result,
@@ -710,12 +702,6 @@ export function App() {
     }
   };
 
-  const handleToggleSkillId = (id: string) => {
-    setSelectedSkillIds((prev) =>
-      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
-    );
-  };
-
   const handleAddExtraKeyword = (kw: string) => {
     const nextExtra = extraKeywords.some(
       (k) => k.toLowerCase() === kw.toLowerCase()
@@ -911,10 +897,6 @@ export function App() {
     }
     setComplexityOverride(recipe.complexity_override);
     setTargetMode(recipe.target_mode as TargetMode);
-    setAutoSelectSkills(recipe.auto_select_skills);
-    if (recipe.skill_ids.length > 0) {
-      setSelectedSkillIds(recipe.skill_ids);
-    }
     setEnableWebResearch(recipe.enable_web_research);
   };
 
@@ -925,8 +907,8 @@ export function App() {
       engine_profile_id: activeProfileId,
       complexity_override: complexityOverride,
       target_mode: targetMode,
-      skill_ids: selectedSkillIds,
-      auto_select_skills: autoSelectSkills,
+      skill_ids: [],
+      auto_select_skills: true,
       enable_web_research: enableWebResearch,
       is_builtin: false,
     });
@@ -1200,22 +1182,22 @@ export function App() {
                       className="border border-[var(--line-strong)] bg-[#0A0A0A] px-2.5 py-1.5 text-[11px] font-medium text-[#EBEBEB] outline-none focus:border-[#EBEBEB]"
                     >
                       <option value="claude" className="bg-[#0A0A0A]">
-                        AI: CLAUDE (XML TAGS)
+                        AI: CLAUDE (XML)
                       </option>
                       <option value="chatgpt" className="bg-[#0A0A0A]">
-                        AI: CHATGPT / GPT-5 / o3
+                        AI: CHATGPT (MARKDOWN)
                       </option>
                       <option value="gemini" className="bg-[#0A0A0A]">
-                        AI: GOOGLE GEMINI (PTCF)
+                        AI: GEMINI (PTCF)
                       </option>
                       <option value="deepseek" className="bg-[#0A0A0A]">
-                        AI: DEEPSEEK (R1 / V3)
+                        AI: DEEPSEEK (ZERO-SHOT)
                       </option>
                       <option value="kimi" className="bg-[#0A0A0A]">
-                        AI: KIMI (K2 4-BLOCK)
+                        AI: KIMI (4-BLOCK)
                       </option>
                       <option value="video_ai" className="bg-[#0A0A0A]">
-                        AI: VIDEO AI (VEO/SORA/KLING)
+                        AI: VIDEO AI (SHOT PROSE)
                       </option>
                       <option value="other" className="bg-[#0A0A0A]">
                         AI: OTHER / UNIVERSAL
@@ -1454,13 +1436,9 @@ export function App() {
             <PstackSkillsView
               skills={skills}
               isSyncing={isSyncingSkills}
-              autoSelectSkills={autoSelectSkills}
-              selectedSkillIds={selectedSkillIds}
               pstackRepo={settings.pstack_repo}
               pstackPath={settings.pstack_path}
               onSyncSkills={handleSyncSkills}
-              onToggleAutoSelect={setAutoSelectSkills}
-              onToggleSkillId={handleToggleSkillId}
             />
           )}
 

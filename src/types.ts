@@ -350,6 +350,15 @@ export interface HudHandoffEvent {
   result: SynthesizeResult | null;
 }
 
+export interface SkillEvaluation {
+  skill_id: string;
+  skill_name: string;
+  plugin: string;
+  applicable: boolean;
+  score: number;
+  reason: string;
+}
+
 export interface SynthesizeResult {
   id: string;
   created_at: string;
@@ -358,6 +367,7 @@ export interface SynthesizeResult {
   intent: IntentAnalysis;
   research: ResearchBrief | null;
   matched_skills: string[];
+  skill_evaluations?: SkillEvaluation[];
   engine_keywords_used: string[];
   injected_keywords: string[];
   wording_upgrades: WordingUpgrade[];
