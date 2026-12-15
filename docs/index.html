@@ -755,12 +755,12 @@
             INSTALLER: <span id="meta-filename" class="meta-val">PromptForge_0.1.0_x64-setup.exe</span>
           </div>
           <div>
-            SIZE: <span id="meta-size" class="meta-val tabular">5.76 MiB</span>
+            SIZE: <span id="meta-size" class="meta-val tabular">6.44 MiB</span>
           </div>
           <div style="display: flex; align-items: center; gap: 8px">
             <span>
               SHA-256:
-              <span id="meta-sha" class="meta-val mono">9380b69e822f2e38c6b3dbf436aa4bdcd858351beeb8f258bc8b0cab3412337a</span>
+              <span id="meta-sha" class="meta-val mono">6c93e069d1ef8e8f89f4e368be052311af0155122756b587c8e24b6e42f9a847</span>
             </span>
             <button id="copy-sha-btn" type="button" class="copy-btn">
               COPY SHA-256
@@ -892,13 +892,13 @@
               <div class="card-icon">
                 <img src="assets/icons/engine.png" alt="" />
               </div>
-              <div class="card-title">04 PAGERANK REPO MAP &amp; AUTO-SKILLS</div>
+              <div class="card-title">04 TREE-SITTER PAGERANK &amp; AUTO-SKILLS</div>
             </div>
             <p>
-              Extracts codebase signatures, git co-change coupling, and a
-              Personalized PageRank Repo Map—then evaluates all 44 skills from
-              <code>cursor/plugins</code> on every run plus adversarial
-              edge-case checks and U-shaped attention placement.
+              Parses multi-language ASTs via <code>tree-sitter</code>, weights
+              git co-change coupling into a Personalized PageRank Repo Map—then
+              evaluates all 44 <code>cursor/plugins</code> skills on every run
+              plus adversarial edge-case checks and U-shaped attention placement.
             </p>
           </article>
 
@@ -921,12 +921,12 @@
               <div class="card-icon">
                 <img src="assets/icons/hub.png" alt="" />
               </div>
-              <div class="card-title">06 EDIT-DIFF &amp; BANDIT MEMORY</div>
+              <div class="card-title">06 EDIT-DIFF &amp; THOMPSON BANDITS</div>
             </div>
             <p>
               Mines edits made before copying, ranks skills and terms via
-              contextual Beta-bandit scoring, and syncs verified repairs across
-              the built-in PromptForge Community Hub.
+              domain-scoped Thompson sampling backed by Hub Beta priors, and
+              writes through a firewall-protected Edge Function.
             </p>
           </article>
         </div>
@@ -1023,11 +1023,11 @@
           </div>
           <div class="step-cell">
             <div class="step-num">COMMUNITY LAYER</div>
-            <div class="step-title">SUPABASE POSTGRES + RLS</div>
+            <div class="step-title">EDGE INGEST + STRICT RLS</div>
             <p>
-              Insert-only anonymous prompt telemetry plus RPC-guarded shared
-              prompts, learnings, and skills synced transparently in the
-              background.
+              All writes traverse a rate-limited, firewall-checked Edge Function
+              with quorum anti-poisoning; public clients have strictly read-only
+              access and zero telemetry visibility.
             </p>
           </div>
         </div>

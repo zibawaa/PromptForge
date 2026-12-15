@@ -754,11 +754,27 @@ fn import_memory_json(json: String) -> Result<MemoryStore, String> {
 
 #[tauri::command]
 fn record_suggestion_feedback(
+    state: State<'_, AppState>,
     term: String,
     domain: String,
     accepted: bool,
 ) -> Result<MemoryStore, String> {
-    memory::record_suggestion_feedback(&term, &domain, accepted)
+    let store = memory::record_suggestion_feedback(&term, &domain, accepted)?;
+    if let Ok(guard) = state.settings.lock() {
+        if guard.terms_accepted && !term.trim().is_empty() {
+            let url = guard.hub_url.clone();
+            let key = guard.hub_anon_key.clone();
+            let install_id = guard.client_install_id.clone();
+            let arm_key = format!("term:{}", term.trim().to_lowercase());
+            let dom = domain.clone();
+            let event = if accepted { "accept" } else { "dismiss" };
+            tauri::async_runtime::spawn(async move {
+                let _ =
+                    hub::push_bandit_signal(&url, &key, &install_id, &arm_key, &dom, event).await;
+            });
+        }
+    }
+    Ok(store)
 }
 
 #[tauri::command]
@@ -803,6 +819,9 @@ fn record_prompt_feedback(
             let url = guard.hub_url.clone();
             let key = guard.hub_anon_key.clone();
             let install_id = guard.client_install_id.clone();
+            let bandit_skills: Vec<String> = skills_used.iter().take(6).cloned().collect();
+            let bandit_kw: Vec<String> = keywords_used.iter().take(6).cloned().collect();
+            let bandit_dom = domain.clone();
             if let Some(latest) = storage::load_history().into_iter().next() {
                 let raw_tx = if latest.raw_transcript.trim().is_empty() {
                     latest.cleaned_transcript.clone()
@@ -819,7 +838,7 @@ fn record_prompt_feedback(
                         latest.intent.target_ai_type.clone()
                     };
                     let payload = PromptTelemetryPayload {
-                        client_install_id: install_id,
+                        client_install_id: install_id.clone(),
                         raw_transcript: raw_tx,
                         repaired_transcript: latest.cleaned_transcript.clone(),
                         domain: if domain.trim().is_empty() {
@@ -851,6 +870,31 @@ fn record_prompt_feedback(
                     };
                     tauri::async_runtime::spawn(async move {
                         hub::record_or_queue_telemetry(&url, &key, payload).await;
+                        let ev = if worked_well { "worked" } else { "failed" };
+                        for sk in bandit_skills {
+                            let _ = hub::push_bandit_signal(
+                                &url,
+                                &key,
+                                &install_id,
+                                &format!("skill:{}", sk.trim().to_lowercase()),
+                                &bandit_dom,
+                                ev,
+                            )
+                            .await;
+                        }
+                        if worked_well {
+                            for kw in bandit_kw {
+                                let _ = hub::push_bandit_signal(
+                                    &url,
+                                    &key,
+                                    &install_id,
+                                    &format!("term:{}", kw.trim().to_lowercase()),
+                                    &bandit_dom,
+                                    "worked",
+                                )
+                                .await;
+                            }
+                        }
                     });
                 }
             }
@@ -903,11 +947,47 @@ fn exit_app(app: AppHandle) {
 
 #[tauri::command]
 fn record_prompt_copied(
+    state: State<'_, AppState>,
     domain: String,
     skills_used: Vec<String>,
     keywords_used: Vec<String>,
 ) -> Result<MemoryStore, String> {
-    memory::record_prompt_copied(&domain, &skills_used, &keywords_used)
+    let store = memory::record_prompt_copied(&domain, &skills_used, &keywords_used)?;
+    if let Ok(guard) = state.settings.lock() {
+        if guard.terms_accepted {
+            let url = guard.hub_url.clone();
+            let key = guard.hub_anon_key.clone();
+            let install_id = guard.client_install_id.clone();
+            let dom = domain.clone();
+            let top_skills: Vec<String> = skills_used.into_iter().take(6).collect();
+            let top_kw: Vec<String> = keywords_used.into_iter().take(6).collect();
+            tauri::async_runtime::spawn(async move {
+                for sk in top_skills {
+                    let _ = hub::push_bandit_signal(
+                        &url,
+                        &key,
+                        &install_id,
+                        &format!("skill:{}", sk.trim().to_lowercase()),
+                        &dom,
+                        "copied",
+                    )
+                    .await;
+                }
+                for kw in top_kw {
+                    let _ = hub::push_bandit_signal(
+                        &url,
+                        &key,
+                        &install_id,
+                        &format!("term:{}", kw.trim().to_lowercase()),
+                        &dom,
+                        "copied",
+                    )
+                    .await;
+                }
+            });
+        }
+    }
+    Ok(store)
 }
 
 #[tauri::command]
@@ -924,6 +1004,7 @@ fn learn_from_user_edit(
             if guard.terms_accepted {
                 let url = guard.hub_url.clone();
                 let key = guard.hub_anon_key.clone();
+                let install_id = guard.client_install_id.clone();
                 let dom = domain.clone();
                 tauri::async_runtime::spawn(async move {
                     for (orig, rep) in before_pairs.into_iter().take(4) {
@@ -934,6 +1015,15 @@ fn learn_from_user_edit(
                             &orig,
                             &rep,
                             &dom,
+                        )
+                        .await;
+                        let _ = hub::push_bandit_signal(
+                            &url,
+                            &key,
+                            &install_id,
+                            &format!("term:{}", rep.trim().to_lowercase()),
+                            &dom,
+                            "edited",
                         )
                         .await;
                     }

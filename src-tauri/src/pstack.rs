@@ -1,6 +1,7 @@
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
+use regex::Regex;
 use serde::Deserialize;
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
@@ -564,18 +565,48 @@ fn derive_tags(name: &str, description: &str) -> Vec<String> {
     tags
 }
 
+fn github_repo_regex() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"^[A-Za-z0-9_.-]{1,64}/[A-Za-z0-9_.-]{1,100}$").unwrap())
+}
+
+fn github_branch_regex() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"^[A-Za-z0-9_./-]{1,80}$").unwrap())
+}
+
+pub fn validate_github_repo_and_branch(
+    repo: &str,
+    branch: &str,
+) -> Result<(String, String), String> {
+    let repo_clean = repo.trim().trim_matches('/').to_string();
+    let branch_clean = if branch.trim().is_empty() {
+        "main".to_string()
+    } else {
+        branch.trim().to_string()
+    };
+
+    if !github_repo_regex().is_match(&repo_clean) || repo_clean.contains("..") {
+        return Err("Invalid GitHub repository format (expected owner/repo).".to_string());
+    }
+    if !github_branch_regex().is_match(&branch_clean)
+        || branch_clean.contains("..")
+        || branch_clean.starts_with('/')
+        || branch_clean.ends_with('/')
+    {
+        return Err("Invalid GitHub branch name.".to_string());
+    }
+
+    Ok((repo_clean, branch_clean))
+}
+
 pub async fn sync_pstack_skills(
     repo: &str,
     branch: &str,
     path: &str,
     github_token: Option<&str>,
 ) -> Result<Vec<PstackSkill>, String> {
-    let repo_clean = repo.trim().trim_matches('/');
-    let branch_clean = if branch.trim().is_empty() {
-        "main"
-    } else {
-        branch.trim()
-    };
+    let (repo_clean, branch_clean) = validate_github_repo_and_branch(repo, branch)?;
     let path_clean = path.trim().trim_matches('/');
 
     let client = reqwest::Client::builder()
@@ -919,7 +950,7 @@ pub fn evaluate_all_skills(
                 token_score += 1;
             }
         }
-        let mem_boost = memory::skill_boost(mem, &skill.id);
+        let mem_boost = memory::skill_boost_for_domain(mem, &skill.id, domain);
 
         let (rule_hit, rule_score, rule_reason) = match id_l.as_str() {
             "unslop" => (
@@ -1632,5 +1663,15 @@ Always check dependents and save schemas before changing shared structs.
         assert!(!tdd_vid.applicable);
         let ci_vid = vid_evals.iter().find(|e| e.skill_id == "fix-ci").expect("fix-ci eval");
         assert!(!ci_vid.applicable);
+    }
+
+    #[test]
+    fn rejects_invalid_github_repo_or_branch() {
+        assert!(validate_github_repo_and_branch("cursor/plugins", "main").is_ok());
+        assert!(validate_github_repo_and_branch("cursor/plugins", "release/v1.0").is_ok());
+        assert!(validate_github_repo_and_branch("../../evil", "main").is_err());
+        assert!(validate_github_repo_and_branch("owner/repo?foo=bar", "main").is_err());
+        assert!(validate_github_repo_and_branch("cursor/plugins", "main#frag").is_err());
+        assert!(validate_github_repo_and_branch("cursor/plugins", "../escape").is_err());
     }
 }

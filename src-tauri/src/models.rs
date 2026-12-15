@@ -398,6 +398,7 @@ pub struct MemoryStore {
     pub skill_scores: Vec<SkillMemory>,
     pub domain_counts: HashMap<String, u32>,
     pub bandit_arms: Vec<BanditArm>,
+    pub hub_bandit_priors: Vec<BanditArm>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]

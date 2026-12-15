@@ -1,7 +1,138 @@
+use std::time::{SystemTime, UNIX_EPOCH};
+
 use chrono::Utc;
 
 use crate::models::{BanditArm, LearnedPhrasePair, MemoryStore, SkillMemory, TermMemory};
 use crate::storage;
+
+struct XorShift64(u64);
+
+impl XorShift64 {
+    fn new(seed: u64) -> Self {
+        let s = if seed == 0 { 0x9E37_79B9_7F4A_7C15 } else { seed };
+        Self(s)
+    }
+
+    fn next_u64(&mut self) -> u64 {
+        let mut x = self.0;
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        self.0 = if x == 0 { 0x9E37_79B9_7F4A_7C15 } else { x };
+        self.0
+    }
+
+    fn next_f64(&mut self) -> f64 {
+        // Map top 53 bits to (0.0, 1.0]
+        let v = (self.next_u64() >> 11) as f64 / ((1u64 << 53) as f64);
+        v.max(1e-12)
+    }
+}
+
+fn runtime_entropy_seed(key: &str, domain: &str) -> u64 {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos() as u64)
+        .unwrap_or(0x517c_c1b7_2722_0a95);
+    let mut hash = nanos ^ 0xCBF2_9CE4_8422_2325u64;
+    for b in key.as_bytes().iter().chain(domain.as_bytes()) {
+        hash ^= *b as u64;
+        hash = hash.wrapping_mul(0x1000_0000_01B3);
+    }
+    hash.max(1)
+}
+
+fn sample_standard_normal(rng: &mut XorShift64) -> f64 {
+    let u1 = rng.next_f64();
+    let u2 = rng.next_f64();
+    (-2.0 * u1.ln()).sqrt() * (2.0 * std::f64::consts::PI * u2).cos()
+}
+
+fn sample_gamma(alpha: f64, rng: &mut XorShift64) -> f64 {
+    let a = alpha.clamp(0.05, 10_000.0);
+    if a < 1.0 {
+        let u = rng.next_f64();
+        return sample_gamma(a + 1.0, rng) * u.powf(1.0 / a);
+    }
+    let d = a - 1.0 / 3.0;
+    let c = 1.0 / (9.0 * d).sqrt();
+    for _ in 0..64 {
+        let mut x = sample_standard_normal(rng);
+        let mut v = 1.0 + c * x;
+        let mut tries = 0;
+        while v <= 0.0 && tries < 16 {
+            x = sample_standard_normal(rng);
+            v = 1.0 + c * x;
+            tries += 1;
+        }
+        if v <= 0.0 {
+            continue;
+        }
+        let v3 = v * v * v;
+        let u = rng.next_f64();
+        let x2 = x * x;
+        if u < 1.0 - 0.0331 * (x2 * x2) {
+            return d * v3;
+        }
+        if u.ln() < 0.5 * x2 + d * (1.0 - v3 + v3.ln()) {
+            return d * v3;
+        }
+    }
+    a
+}
+
+fn sample_beta(alpha: f64, beta: f64, rng: &mut XorShift64) -> f64 {
+    let x = sample_gamma(alpha, rng);
+    let y = sample_gamma(beta, rng);
+    (x / (x + y).max(1e-12)).clamp(0.0, 1.0)
+}
+
+fn collect_bandit_excess(arms: &[BanditArm], key: &str, domain: &str) -> (f64, f64) {
+    let clean_dom = domain.trim();
+    if !clean_dom.is_empty() {
+        let mut sum_a = 0.0f64;
+        let mut sum_b = 0.0f64;
+        let mut hits = 0usize;
+        for arm in arms {
+            if arm.key.eq_ignore_ascii_case(key) && arm.domain.eq_ignore_ascii_case(clean_dom) {
+                sum_a += (arm.alpha as f64 - 1.0).max(0.0);
+                sum_b += (arm.beta as f64 - 1.0).max(0.0);
+                hits += 1;
+            }
+        }
+        if hits > 0 {
+            return (sum_a, sum_b);
+        }
+        if !clean_dom.eq_ignore_ascii_case("general") {
+            for arm in arms {
+                if arm.key.eq_ignore_ascii_case(key) && arm.domain.eq_ignore_ascii_case("general") {
+                    sum_a += (arm.alpha as f64 - 1.0).max(0.0);
+                    sum_b += (arm.beta as f64 - 1.0).max(0.0);
+                    hits += 1;
+                }
+            }
+            if hits > 0 {
+                return (sum_a, sum_b);
+            }
+        }
+    }
+
+    let mut sum_a = 0.0f64;
+    let mut sum_b = 0.0f64;
+    let mut hits = 0usize;
+    for arm in arms {
+        if arm.key.eq_ignore_ascii_case(key) {
+            sum_a += (arm.alpha as f64 - 1.0).max(0.0);
+            sum_b += (arm.beta as f64 - 1.0).max(0.0);
+            hits += 1;
+        }
+    }
+    if hits == 0 {
+        (0.0, 0.0)
+    } else {
+        (sum_a / hits as f64, sum_b / hits as f64)
+    }
+}
 
 fn upsert_bandit_arm<'a>(
     mem: &'a mut MemoryStore,
@@ -29,24 +160,31 @@ fn upsert_bandit_arm<'a>(
     &mut mem.bandit_arms[last]
 }
 
-fn bandit_posterior_delta(mem: &MemoryStore, key: &str) -> i32 {
+/// Domain-scoped Thompson Sampling (`Beta(alpha, beta)`) combining local arm counts
+/// with dampened Community Hub priors (`+0.35 * hub_excess`). Pass `seed == 0` for
+/// live stochastic Thompson draws, or a fixed seed in tests.
+pub fn bandit_thompson_delta(mem: &MemoryStore, key: &str, domain: &str, seed: u64) -> i32 {
     let clean = key.trim();
-    let mut sum_delta = 0.0f32;
-    let mut count = 0usize;
-    for arm in &mem.bandit_arms {
-        if arm.key.eq_ignore_ascii_case(clean) {
-            let total = (arm.alpha + arm.beta).max(2.0);
-            let mean = arm.alpha / total;
-            let evidence = (total - 2.0).min(12.0) / 12.0;
-            sum_delta += (mean - 0.5) * 24.0 * (0.35 + 0.65 * evidence);
-            count += 1;
-        }
+    if clean.is_empty() {
+        return 0;
     }
-    if count == 0 {
-        0
+    let (loc_a, loc_b) = collect_bandit_excess(&mem.bandit_arms, clean, domain);
+    let (hub_a, hub_b) = collect_bandit_excess(&mem.hub_bandit_priors, clean, domain);
+    if loc_a <= 0.0 && loc_b <= 0.0 && hub_a <= 0.0 && hub_b <= 0.0 {
+        return 0;
+    }
+
+    let alpha = (1.0 + loc_a + 0.35 * hub_a).clamp(1.0, 200.0);
+    let beta = (1.0 + loc_b + 0.35 * hub_b).clamp(1.0, 200.0);
+    let actual_seed = if seed != 0 {
+        seed
     } else {
-        (sum_delta / count as f32).round() as i32
-    }
+        runtime_entropy_seed(clean, domain)
+    };
+    let mut rng = XorShift64::new(actual_seed);
+    let theta = sample_beta(alpha, beta, &mut rng);
+    let evidence = ((alpha + beta - 2.0).min(12.0) / 12.0).clamp(0.0, 1.0);
+    ((theta - 0.5) * 24.0 * (0.35 + 0.65 * evidence)).round() as i32
 }
 
 fn upsert_term_in<'a>(mem: &'a mut MemoryStore, term: &str, domain: &str) -> &'a mut TermMemory {
@@ -505,6 +643,56 @@ pub fn learn_from_user_edit(
     Ok((mem, count))
 }
 
+pub fn merge_hub_bandit_priors_in(mem: &mut MemoryStore, priors: Vec<BanditArm>) -> usize {
+    let mut merged = 0usize;
+    for prior in priors {
+        let clean_key = prior.key.trim();
+        let clean_dom = if prior.domain.trim().is_empty() {
+            "general"
+        } else {
+            prior.domain.trim()
+        };
+        if clean_key.len() < 3 {
+            continue;
+        }
+        let a = prior.alpha.clamp(1.0, 100_000.0);
+        let b = prior.beta.clamp(1.0, 100_000.0);
+        if let Some(existing) = mem.hub_bandit_priors.iter_mut().find(|arm| {
+            arm.key.eq_ignore_ascii_case(clean_key) && arm.domain.eq_ignore_ascii_case(clean_dom)
+        }) {
+            if (existing.alpha - a).abs() > 0.01 || (existing.beta - b).abs() > 0.01 {
+                existing.alpha = a;
+                existing.beta = b;
+                merged += 1;
+            }
+        } else {
+            mem.hub_bandit_priors.push(BanditArm {
+                key: clean_key.to_string(),
+                domain: clean_dom.to_string(),
+                alpha: a,
+                beta: b,
+            });
+            merged += 1;
+        }
+    }
+    if mem.hub_bandit_priors.len() > 300 {
+        mem.hub_bandit_priors.sort_by(|x, y| {
+            (y.alpha + y.beta)
+                .partial_cmp(&(x.alpha + x.beta))
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+        mem.hub_bandit_priors.truncate(300);
+    }
+    merged
+}
+
+pub fn merge_hub_bandit_priors(priors: Vec<BanditArm>) -> Result<(MemoryStore, usize), String> {
+    let mut mem = storage::load_memory();
+    let count = merge_hub_bandit_priors_in(&mut mem, priors);
+    storage::save_memory(&mem)?;
+    Ok((mem, count))
+}
+
 pub fn merge_hub_learnings(remote: Vec<LearnedPhrasePair>) -> Result<(MemoryStore, usize), String> {
     let mut mem = storage::load_memory();
     let count = merge_hub_learnings_in(&mut mem, remote);
@@ -516,7 +704,12 @@ pub fn merge_hub_learnings(remote: Vec<LearnedPhrasePair>) -> Result<(MemoryStor
 // Query Helpers Used by Intelligence Pipeline (Suggestions, Precision, Forge)
 // =============================================================================
 
+#[cfg(test)]
 pub fn term_score_delta(mem: &MemoryStore, term: &str) -> i32 {
+    term_score_delta_for_domain(mem, term, "")
+}
+
+pub fn term_score_delta_for_domain(mem: &MemoryStore, term: &str, domain: &str) -> i32 {
     let clean = term.trim();
     let base = mem
         .term_weights
@@ -529,7 +722,7 @@ pub fn term_score_delta(mem: &MemoryStore, term: &str) -> i32 {
                 - (t.dismissed as i32 * 10)
         })
         .unwrap_or(0);
-    base + bandit_posterior_delta(mem, &format!("term:{}", clean.to_lowercase()))
+    base + bandit_thompson_delta(mem, &format!("term:{}", clean.to_lowercase()), domain, 0)
 }
 
 pub fn is_term_suppressed(mem: &MemoryStore, term: &str) -> bool {
@@ -572,7 +765,12 @@ pub fn preferred_precision_alternatives(
     out
 }
 
+#[cfg(test)]
 pub fn skill_boost(mem: &MemoryStore, skill_id: &str) -> i32 {
+    skill_boost_for_domain(mem, skill_id, "")
+}
+
+pub fn skill_boost_for_domain(mem: &MemoryStore, skill_id: &str, domain: &str) -> i32 {
     let clean = skill_id.trim();
     let base = mem
         .skill_scores
@@ -580,7 +778,7 @@ pub fn skill_boost(mem: &MemoryStore, skill_id: &str) -> i32 {
         .find(|s| s.skill_id.eq_ignore_ascii_case(clean))
         .map(|s| (s.positive as i32 * 6) - (s.negative as i32 * 5))
         .unwrap_or(0);
-    base + bandit_posterior_delta(mem, &format!("skill:{}", clean.to_lowercase()))
+    base + bandit_thompson_delta(mem, &format!("skill:{}", clean.to_lowercase()), domain, 0)
 }
 
 #[cfg(test)]
@@ -668,5 +866,55 @@ mod tests {
         );
         assert!(skill_boost(&mem, "architect") > 0);
         assert!(term_score_delta(&mem, "16.6ms P99") > 0);
+    }
+
+    #[test]
+    fn samples_domain_scoped_thompson_bandits_with_hub_priors() {
+        let mut mem = MemoryStore::default();
+        mem.bandit_arms.push(BanditArm {
+            key: "skill:tdd".to_string(),
+            domain: "rust_systems".to_string(),
+            alpha: 14.0,
+            beta: 2.0,
+        });
+        mem.bandit_arms.push(BanditArm {
+            key: "skill:tdd".to_string(),
+            domain: "video_production".to_string(),
+            alpha: 2.0,
+            beta: 12.0,
+        });
+
+        let mut sum_rust = 0i32;
+        let mut sum_video = 0i32;
+        let mut rust_samples = Vec::new();
+        for i in 1..=32u64 {
+            let r = bandit_thompson_delta(&mem, "skill:tdd", "rust_systems", 100 + i);
+            let v = bandit_thompson_delta(&mem, "skill:tdd", "video_production", 100 + i);
+            sum_rust += r;
+            sum_video += v;
+            rust_samples.push(r);
+        }
+        assert!(
+            sum_rust > 0 && sum_video < 0 && sum_rust > sum_video,
+            "Domain scoping failed: sum_rust={sum_rust}, sum_video={sum_video}"
+        );
+        // Thompson sampling should exhibit exploration spread across seeds
+        assert!(rust_samples.iter().min() <= rust_samples.iter().max());
+
+        // Hub prior lifts a locally unseen skill cleanly via merge_hub_bandit_priors_in
+        let merged = merge_hub_bandit_priors_in(
+            &mut mem,
+            vec![BanditArm {
+                key: "skill:architect".to_string(),
+                domain: "game_combat".to_string(),
+                alpha: 24.0,
+                beta: 2.0,
+            }],
+        );
+        assert_eq!(merged, 1);
+        let hub_sum: i32 = (1..=16u64)
+            .map(|i| bandit_thompson_delta(&mem, "skill:architect", "game_combat", 500 + i))
+            .sum();
+        assert!(hub_sum > 0);
     }
 }

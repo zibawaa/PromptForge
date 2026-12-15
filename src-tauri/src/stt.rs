@@ -1006,7 +1006,7 @@ fn transcribe_via_python_whisper_cli(
         .arg(&temp_root);
 
     if let Some(p) = initial_prompt.map(str::trim).filter(|p| !p.is_empty()) {
-        cmd.arg("--initial_prompt").arg(p);
+        cmd.arg(format!("--initial_prompt={p}"));
     }
 
     let dev = settings.whisper_python_device.trim().to_lowercase();

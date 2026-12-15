@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::memory;
 use crate::models::{
-    HubPrompt, HubPublishRequest, HubStatus, HubSyncSummary, LearnedPhrasePair,
+    BanditArm, HubPrompt, HubPublishRequest, HubStatus, HubSyncSummary, LearnedPhrasePair,
     PromptTelemetryPayload,
 };
 use crate::storage;
@@ -85,6 +85,44 @@ fn attach_auth_headers(
         b = b.header("Authorization", format!("Bearer {anon_key}"));
     }
     b
+}
+
+fn resolve_client_install_id() -> String {
+    let s = storage::load_settings();
+    let cid = s.client_install_id.trim();
+    if cid.is_empty() {
+        "desktop-client".to_string()
+    } else {
+        cid.to_string()
+    }
+}
+
+pub fn sanitize_postgrest_filter_query(raw: &str) -> String {
+    let cleaned: String = raw
+        .chars()
+        .filter(|c| !matches!(c, ',' | '(' | ')' | '*' | '\\' | ';') && !c.is_control())
+        .collect();
+    cleaned
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(80)
+        .collect()
+}
+
+async fn post_hub_ingest<T: Serialize + ?Sized>(
+    client: &Client,
+    base: &str,
+    key: &str,
+    payload: &T,
+) -> Result<reqwest::Response, String> {
+    let endpoint = format!("{base}/functions/v1/hub-ingest");
+    attach_auth_headers(client.post(&endpoint), key)
+        .json(payload)
+        .send()
+        .await
+        .map_err(|e| format!("Failed contacting Hub ingest endpoint: {e}"))
 }
 
 pub async fn test_hub_connection(url: &str, anon_key: &str) -> Result<HubStatus, String> {
@@ -168,7 +206,7 @@ pub async fn fetch_community_prompts(
     if let Some(d) = domain.map(str::trim).filter(|s| !s.is_empty() && *s != "ALL") {
         endpoint.push_str(&format!("&domain=eq.{}", urlencoding::encode(d)));
     }
-    if let Some(q) = query.map(str::trim).filter(|s| !s.is_empty()) {
+    if let Some(q) = query.map(sanitize_postgrest_filter_query).filter(|s| !s.is_empty()) {
         let raw_pat = format!("*{q}*");
         let pat = urlencoding::encode(&raw_pat);
         endpoint.push_str(&format!("&or=(title.ilike.{pat},master_prompt.ilike.{pat})"));
@@ -191,7 +229,9 @@ pub async fn fetch_community_prompts(
 }
 
 #[derive(Serialize)]
-struct PublishPayload<'a> {
+struct IngestPublishPayload<'a> {
+    action: &'static str,
+    client_install_id: &'a str,
     title: &'a str,
     domain: &'a str,
     sub_domain: &'a str,
@@ -203,6 +243,16 @@ struct PublishPayload<'a> {
     skills_used: &'a [String],
     specificity_score: u8,
     author_handle: &'a str,
+}
+
+#[derive(Deserialize)]
+struct IngestPromptResponse {
+    prompt: HubPrompt,
+}
+
+#[derive(Deserialize)]
+struct IngestCountResponse {
+    count: u32,
 }
 
 pub async fn publish_prompt(
@@ -224,8 +274,11 @@ pub async fn publish_prompt(
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .unwrap_or("anonymous");
+    let install_id = resolve_client_install_id();
 
-    let payload = PublishPayload {
+    let payload = IngestPublishPayload {
+        action: "publish_prompt",
+        client_install_id: &install_id,
         title: req.title.trim(),
         domain: req.domain.trim(),
         sub_domain: req.sub_domain.trim(),
@@ -240,13 +293,7 @@ pub async fn publish_prompt(
     };
 
     let client = build_client()?;
-    let endpoint = format!("{base}/rest/v1/community_prompts");
-    let resp = attach_auth_headers(client.post(&endpoint), &key)
-        .header("Prefer", "return=representation")
-        .json(&payload)
-        .send()
-        .await
-        .map_err(|e| format!("Failed publishing prompt to Hub: {e}"))?;
+    let resp = post_hub_ingest(&client, &base, &key, &payload).await?;
 
     if !resp.status().is_success() {
         let status = resp.status();
@@ -254,47 +301,64 @@ pub async fn publish_prompt(
         return Err(format_supabase_error(status, &body));
     }
 
-    let mut rows = resp
-        .json::<Vec<HubPrompt>>()
+    let parsed = resp
+        .json::<IngestPromptResponse>()
         .await
         .map_err(|e| format!("Failed decoding published prompt response: {e}"))?;
 
-    rows.pop()
-        .ok_or_else(|| "Hub returned empty response after insert.".to_string())
+    Ok(parsed.prompt)
 }
 
 #[derive(Serialize)]
-struct PromptIdRpc<'a> {
-    p_id: &'a str,
+struct IngestVotePayload<'a> {
+    action: &'static str,
+    client_install_id: &'a str,
+    prompt_id: &'a str,
 }
 
 pub async fn upvote_prompt(url: &str, anon_key: &str, prompt_id: &str) -> Result<u32, String> {
     let (base, key) = resolve_hub_config(url, anon_key)?;
     let client = build_client()?;
-    let endpoint = format!("{base}/rest/v1/rpc/increment_prompt_upvote");
-    let resp = attach_auth_headers(client.post(&endpoint), &key)
-        .json(&PromptIdRpc { p_id: prompt_id })
-        .send()
-        .await
-        .map_err(|e| format!("Failed upvoting prompt: {e}"))?;
+    let install_id = resolve_client_install_id();
+    let resp = post_hub_ingest(
+        &client,
+        &base,
+        &key,
+        &IngestVotePayload {
+            action: "upvote_prompt",
+            client_install_id: &install_id,
+            prompt_id,
+        },
+    )
+    .await?;
 
     if !resp.status().is_success() {
         let status = resp.status();
         let body = resp.text().await.unwrap_or_default();
         return Err(format_supabase_error(status, &body));
     }
-    Ok(resp.json::<u32>().await.unwrap_or(0))
+    Ok(resp
+        .json::<IngestCountResponse>()
+        .await
+        .map(|r| r.count)
+        .unwrap_or(0))
 }
 
 pub async fn record_hub_copy(url: &str, anon_key: &str, prompt_id: &str) -> Result<(), String> {
     let (base, key) = resolve_hub_config(url, anon_key)?;
     let client = build_client()?;
-    let endpoint = format!("{base}/rest/v1/rpc/increment_prompt_copy");
-    let resp = attach_auth_headers(client.post(&endpoint), &key)
-        .json(&PromptIdRpc { p_id: prompt_id })
-        .send()
-        .await
-        .map_err(|e| format!("Failed recording copy count: {e}"))?;
+    let install_id = resolve_client_install_id();
+    let resp = post_hub_ingest(
+        &client,
+        &base,
+        &key,
+        &IngestVotePayload {
+            action: "record_copy",
+            client_install_id: &install_id,
+            prompt_id,
+        },
+    )
+    .await?;
 
     if !resp.status().is_success() {
         let status = resp.status();
@@ -313,12 +377,31 @@ struct RemoteLearningRow {
     score: u32,
 }
 
+#[derive(Deserialize)]
+struct RemoteBanditRow {
+    arm_key: String,
+    domain: String,
+    alpha: f64,
+    beta: f64,
+}
+
 #[derive(Serialize)]
-struct UpsertLearningRpc<'a> {
-    p_type: &'a str,
-    p_trigger: &'a str,
-    p_replacement: &'a str,
-    p_domain: &'a str,
+struct IngestLearningPayload<'a> {
+    action: &'static str,
+    client_install_id: &'a str,
+    pattern_type: &'a str,
+    trigger: &'a str,
+    replacement: &'a str,
+    domain: &'a str,
+}
+
+#[derive(Serialize)]
+struct IngestBanditPayload<'a> {
+    action: &'static str,
+    client_install_id: &'a str,
+    arm_key: &'a str,
+    domain: &'a str,
+    event: &'a str,
 }
 
 pub async fn sync_learnings(
@@ -328,11 +411,11 @@ pub async fn sync_learnings(
 ) -> Result<HubSyncSummary, String> {
     let (base, key) = resolve_hub_config(url, anon_key)?;
     let client = build_client()?;
+    let install_id = resolve_client_install_id();
 
-    // 1. Always contribute local rules before pulling latest shared scores
+    // 1. Contribute local rules through the validated Edge Function before pulling
     let mut pushed_learnings = 0usize;
     let local_mem = storage::load_memory();
-    let rpc_url = format!("{base}/rest/v1/rpc/upsert_community_learning");
     let to_push: Vec<&LearnedPhrasePair> = local_mem
         .phrase_pairs
         .iter()
@@ -341,21 +424,31 @@ pub async fn sync_learnings(
         .collect();
 
     for pair in to_push {
-        let resp = attach_auth_headers(client.post(&rpc_url), &key)
-            .json(&UpsertLearningRpc {
-                p_type: &pair.pattern_type,
-                p_trigger: &pair.trigger,
-                p_replacement: &pair.replacement,
-                p_domain: &pair.domain,
-            })
-            .send()
-            .await;
+        let dom = if pair.domain.trim().is_empty() {
+            "general"
+        } else {
+            pair.domain.trim()
+        };
+        let resp = post_hub_ingest(
+            &client,
+            &base,
+            &key,
+            &IngestLearningPayload {
+                action: "upsert_learning",
+                client_install_id: &install_id,
+                pattern_type: &pair.pattern_type,
+                trigger: &pair.trigger,
+                replacement: &pair.replacement,
+                domain: dom,
+            },
+        )
+        .await;
         if resp.is_ok_and(|r| r.status().is_success()) {
             pushed_learnings += 1;
         }
     }
 
-    // 2. Pull top community learnings into local adaptive MemoryStore
+    // 2. Pull quorum-verified community learnings into local adaptive MemoryStore
     let pull_url = format!(
         "{base}/rest/v1/community_learnings?select=pattern_type,trigger_phrase,replacement_phrase,domain,score&order=score.desc&limit=120"
     );
@@ -388,6 +481,28 @@ pub async fn sync_learnings(
         .collect();
 
     let (mem, pulled_learnings) = memory::merge_hub_learnings(converted)?;
+
+    // 3. Pull multi-client Beta bandit priors from community_bandit_stats
+    let bandit_url = format!(
+        "{base}/rest/v1/community_bandit_stats?select=arm_key,domain,alpha,beta,distinct_clients&order=distinct_clients.desc&limit=200"
+    );
+    if let Ok(b_resp) = attach_auth_headers(client.get(&bandit_url), &key).send().await {
+        if b_resp.status().is_success() {
+            if let Ok(bandit_rows) = b_resp.json::<Vec<RemoteBanditRow>>().await {
+                let priors: Vec<BanditArm> = bandit_rows
+                    .into_iter()
+                    .map(|r| BanditArm {
+                        key: r.arm_key,
+                        domain: r.domain,
+                        alpha: r.alpha as f32,
+                        beta: r.beta as f32,
+                    })
+                    .collect();
+                let _ = memory::merge_hub_bandit_priors(priors);
+            }
+        }
+    }
+
     let _ = flush_pending_telemetry(url, anon_key).await;
 
     Ok(HubSyncSummary {
@@ -398,6 +513,13 @@ pub async fn sync_learnings(
     })
 }
 
+#[derive(Serialize)]
+struct IngestTelemetryPayload<'a> {
+    action: &'static str,
+    #[serde(flatten)]
+    payload: &'a PromptTelemetryPayload,
+}
+
 pub async fn send_prompt_telemetry(
     url: &str,
     anon_key: &str,
@@ -405,14 +527,11 @@ pub async fn send_prompt_telemetry(
 ) -> Result<(), String> {
     let (base, key) = resolve_hub_config(url, anon_key)?;
     let client = build_client()?;
-    let endpoint = format!("{base}/rest/v1/prompt_telemetry");
-    // Prompt telemetry is INSERT-only for anon clients, so return=minimal is required to skip SELECT RLS.
-    let resp = attach_auth_headers(client.post(&endpoint), &key)
-        .header("Prefer", "return=minimal")
-        .json(payload)
-        .send()
-        .await
-        .map_err(|e| format!("Failed sending prompt telemetry: {e}"))?;
+    let wrapped = IngestTelemetryPayload {
+        action: "record_telemetry",
+        payload,
+    };
+    let resp = post_hub_ingest(&client, &base, &key, &wrapped).await?;
 
     if !resp.status().is_success() {
         let status = resp.status();
@@ -466,20 +585,82 @@ pub async fn push_single_learning(
     if t.is_empty() || r.is_empty() || t.eq_ignore_ascii_case(r) {
         return Ok(());
     }
+    let clean_dom = if domain.trim().is_empty() {
+        "general"
+    } else {
+        domain.trim()
+    };
+    let normalized_type = if pattern_type.eq_ignore_ascii_case("precision_swap") {
+        "precision_pick"
+    } else {
+        pattern_type
+    };
 
     let (base, key) = resolve_hub_config(url, anon_key)?;
     let client = build_client()?;
-    let rpc_url = format!("{base}/rest/v1/rpc/upsert_community_learning");
-    let resp = attach_auth_headers(client.post(&rpc_url), &key)
-        .json(&UpsertLearningRpc {
-            p_type: pattern_type,
-            p_trigger: t,
-            p_replacement: r,
-            p_domain: domain,
-        })
-        .send()
-        .await
-        .map_err(|e| format!("Failed pushing community learning: {e}"))?;
+    let install_id = resolve_client_install_id();
+    let resp = post_hub_ingest(
+        &client,
+        &base,
+        &key,
+        &IngestLearningPayload {
+            action: "upsert_learning",
+            client_install_id: &install_id,
+            pattern_type: normalized_type,
+            trigger: t,
+            replacement: r,
+            domain: clean_dom,
+        },
+    )
+    .await?;
+
+    if !resp.status().is_success() {
+        let status = resp.status();
+        let body = resp.text().await.unwrap_or_default();
+        return Err(format_supabase_error(status, &body));
+    }
+    Ok(())
+}
+
+pub async fn push_bandit_signal(
+    url: &str,
+    anon_key: &str,
+    client_install_id: &str,
+    arm_key: &str,
+    domain: &str,
+    event: &str,
+) -> Result<(), String> {
+    let clean_key = arm_key.trim().to_lowercase();
+    let clean_event = event.trim().to_lowercase();
+    if clean_key.len() < 3 || clean_event.is_empty() {
+        return Ok(());
+    }
+    let clean_dom = if domain.trim().is_empty() {
+        "general".to_string()
+    } else {
+        domain.trim().to_lowercase()
+    };
+    let install_id = if client_install_id.trim().is_empty() {
+        resolve_client_install_id()
+    } else {
+        client_install_id.trim().to_string()
+    };
+
+    let (base, key) = resolve_hub_config(url, anon_key)?;
+    let client = build_client()?;
+    let resp = post_hub_ingest(
+        &client,
+        &base,
+        &key,
+        &IngestBanditPayload {
+            action: "record_bandit_signal",
+            client_install_id: &install_id,
+            arm_key: &clean_key,
+            domain: &clean_dom,
+            event: &clean_event,
+        },
+    )
+    .await?;
 
     if !resp.status().is_success() {
         let status = resp.status();
@@ -510,6 +691,21 @@ mod tests {
 
         assert!(HUB_SCHEMA_SQL.contains("create table if not exists public.community_prompts"));
         assert!(HUB_SCHEMA_SQL.contains("create table if not exists public.prompt_telemetry"));
+        assert!(HUB_SCHEMA_SQL.contains("create table if not exists public.community_bandit_stats"));
+    }
+
+    #[test]
+    fn sanitizes_postgrest_filter_query() {
+        let dirty = "parry),domain.eq.other(*);\\\ncombo";
+        let clean = sanitize_postgrest_filter_query(dirty);
+        assert!(!clean.contains(','));
+        assert!(!clean.contains('('));
+        assert!(!clean.contains(')'));
+        assert!(!clean.contains('*'));
+        assert!(!clean.contains(';'));
+        assert!(!clean.contains('\\'));
+        assert!(clean.contains("parry"));
+        assert!(clean.contains("combo"));
     }
 
     #[test]

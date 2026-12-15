@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 
 use serde::de::DeserializeOwned;
 use serde::Serialize;
+use uuid::Uuid;
 
 use crate::models::{
     AppSettings, EngineProfile, MemoryStore, PromptTelemetryPayload, PstackSkill, ShorthandEntry,
@@ -38,7 +39,11 @@ fn write_json_atomic<T: Serialize + ?Sized>(path: &Path, value: &T) -> Result<()
     }
     let json =
         serde_json::to_string_pretty(value).map_err(|e| format!("JSON serialization error: {e}"))?;
-    let tmp = path.with_extension("json.tmp");
+    let fname = path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("state.json");
+    let tmp = path.with_file_name(format!("{}.{}.tmp", fname, Uuid::new_v4()));
     fs::write(&tmp, json).map_err(|e| format!("Failed to write file {}: {e}", tmp.display()))?;
     if path.exists() {
         let _ = fs::remove_file(path);

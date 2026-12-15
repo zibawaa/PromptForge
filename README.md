@@ -16,8 +16,8 @@ Turn rough, stuttered speech or plain ideas into high-precision, practitioner-gr
 | Installer | [`PromptForge_0.1.0_x64-setup.exe`](https://github.com/zibawaa/PromptForge/releases/latest/download/PromptForge_0.1.0_x64-setup.exe) |
 | Checksums | [`SHA256SUMS.txt`](https://github.com/zibawaa/PromptForge/releases/latest/download/SHA256SUMS.txt) |
 | Platform | Windows 10 / 11 (`x64`) |
-| Size | `5.76 MiB (6,040,035 bytes)` |
-| SHA-256 | `9380b69e822f2e38c6b3dbf436aa4bdcd858351beeb8f258bc8b0cab3412337a` |
+| Size | `6.44 MiB (6,748,673 bytes)` |
+| SHA-256 | `6c93e069d1ef8e8f89f4e368be052311af0155122756b587c8e24b6e42f9a847` |
 
 ---
 
@@ -55,8 +55,8 @@ When you describe a trailer, animation, commercial, cutscene, or video prompt—
 - Surfaces interactive clarification popups (for example, resolving `"bouncing light"` to **Global Illumination (GI)** or missing video parameters) with one-click injection into the final prompt.
 - Highlights vague filler terms (`tight`, `cool`, `realistic`, `fast`) inline with dotted underlines and click-to-swap engineering terminology.
 
-### 6. Structural Repo Map (PageRank), Git Co-Change Graph & Auto-Evaluated `cursor/plugins` Skills
-- **Tree-Style Structural Repo Map & Personalized PageRank:** Extracts function/struct/shader signatures, builds a cross-file definition-to-reference + git co-change temporal coupling graph (`git log`), and ranks top architectural context into an elided repo map for your target AI.
+### 6. Tree-Sitter AST Repo Map (PageRank), Git Co-Change Graph & Auto-Evaluated `cursor/plugins` Skills
+- **Real Tree-Sitter AST Repo Map & Personalized PageRank:** Parses `.rs`, `.c/.cpp/.h/.hpp/.hh/.inl`, `.ts/.tsx`, `.js/.jsx/.mjs`, `.py`, and `.cs` via native `tree-sitter` grammars (plus shader/GDScript/Luau fallbacks) to ignore comments, extract real signatures, build a cross-file call/reference + `git log` temporal co-change graph, and inject a PageRank-ranked repo map into your target AI.
 - **44 Built-In Skills Across [`cursor/plugins`](https://github.com/cursor/plugins/tree/main):** Automatically evaluates every single skill on every prompt (`pstack`, `cursor-team-kit`, `dyl-stack`, `thermos`, `ralph-loop`, and `advisor`) to apply only the truly relevant playbooks (`architect`, `statechart`, `tdd`, `verify-this`, `benchmark-checklist`, `thermo-nuclear-review`, `principle-the-algorithm`, etc.) without manual toggling — plus a full per-prompt `AUTO-EVALUATED SKILLS` inspection trace.
 - **Prompt Science Engine:** Uses U-shaped attention bookending (goal at top, constraints + adversarial edge-case counterexamples + binary Done Gate at bottom), prompt completeness rubric (`MISSING SLOTS` 1-click chips), affirmative constraint rewriting, and lens-grounded timestamped cinematography for video prompts.
 - **Zero-Key Web Research (Optional):** Queries public search snippets for domain-specific terminology when enabled.
@@ -64,9 +64,9 @@ When you describe a trailer, animation, commercial, cutscene, or video prompt—
 ### 7. Floating Mini-HUD & Auto-Paste (`Ctrl+Shift+Space`)
 - Summon a compact `640x128` always-on-top monochrome voice bar over any IDE or editor with `Ctrl+Shift+Space` (customizable), dictate an idea, and auto-paste the synthesized master prompt directly at your cursor.
 
-### 8. Built-In Community Prompt Hub, Edit-Diff Mining & Beta-Bandit Memory
-- Learns passively from inline prompt/transcript edits (longest-common-subsequence Edit-Diff extraction), accepted popups, precision swaps, copies, and `WORKED`/`FAILED` feedback via contextual Beta-distribution bandit scoring (`BanditArm`).
-- Connects exclusively to the built-in PromptForge Community Hub database (`supabase/schema.sql`) to browse, search, upvote, copy, and share top prompts and crowd-sourced speech repair rules.
+### 8. Built-In Community Prompt Hub, Edit-Diff Mining & Domain Thompson-Sampling Bandits
+- Learns passively from inline prompt/transcript edits (longest-common-subsequence Edit-Diff extraction), accepted popups, precision swaps, copies, and `WORKED`/`FAILED` feedback via domain-scoped Thompson sampling (`Beta(alpha, beta)` draws combining local arms with Community Hub priors).
+- Connects exclusively through the hardened `hub-ingest` Supabase Edge Function + read-only Postgres RLS (`supabase/schema.sql`) to browse, search, upvote, copy, and share quorum-verified learnings, bandit statistics, and curated prompts safely without direct database writes or telemetry exposure.
 
 ---
 
@@ -77,9 +77,9 @@ When you describe a trailer, animation, commercial, cutscene, or video prompt—
 | Desktop Shell & IPC | Rust + Tauri v2 (`decorations: false` custom borderless shell) |
 | Offline Speech-to-Text | Candle Whisper + `flate2` hallucination gate + `initial_prompt` + `LocalAgreement-2` |
 | Audio Capture & Monitoring | `cpal` + `hound` + `nnnoiseless` (Xiph RNNoise neural denoiser/VAD) |
-| Prompt Engine & Playbooks | Deterministic Rust pipeline (`domains`, `dictionary`, `phonetic`, `repair`, `wording`, `precision`, `scanner` PageRank Repo Map, `suggestions`, `pstack`) |
-| Frontend UI | React 19 + TypeScript + Vite 6 + Tailwind CSS v4 (strict `#0A0A0A` / `#161616` / `#EBEBEB` monochrome system) |
-| Community Hub Backend | Supabase Postgres with Row Level Security (`public.community_prompts`, `community_learnings`, `community_skills`, `prompt_telemetry`) |
+| Prompt Engine & Playbooks | Deterministic Rust pipeline (`domains`, `dictionary`, `phonetic`, `repair`, `wording`, `precision`, `tree-sitter` PageRank Repo Map, `suggestions`, `pstack`) |
+| Frontend UI | React 19 + TypeScript + Vite 6 + Tailwind CSS v4 (strict `#0A0A0A` / `#161616` / `#EBEBEB` monochrome system + Tauri CSP) |
+| Community Hub Backend | Supabase Edge Function (`hub-ingest`) firewall + rate limiting + read-only `anon` RLS (`community_prompts`, `community_learnings`, `community_skills`, `community_bandit_stats`; locked `prompt_telemetry`) |
 
 ---
 

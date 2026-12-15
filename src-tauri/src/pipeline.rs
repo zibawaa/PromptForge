@@ -548,9 +548,11 @@ fn collect_injected_keywords(
     for kw in triggered_keywords {
         push_unique(kw);
     }
+    let primary_dom = domains.first().map(|d| d.id).unwrap_or("general");
     let mut dm_ranked: Vec<&DictionaryMatch> = dict_matches.iter().collect();
     dm_ranked.sort_by(|a, b| {
-        memory::term_score_delta(mem, &b.canonical).cmp(&memory::term_score_delta(mem, &a.canonical))
+        memory::term_score_delta_for_domain(mem, &b.canonical, primary_dom)
+            .cmp(&memory::term_score_delta_for_domain(mem, &a.canonical, primary_dom))
     });
     for dm in dm_ranked {
         push_unique(&dm.canonical);

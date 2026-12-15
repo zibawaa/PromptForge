@@ -353,7 +353,8 @@ pub fn generate_suggestions_with_memory(
         }
     }
 
-    // Rank suggestions using adaptive memory boosts + clarify priority before truncating
+    // Rank suggestions using domain-scoped Thompson sampling + clarify priority before truncating
+    let primary_dom = domain_ids.first().copied().unwrap_or("general");
     let mut ranked: Vec<(i32, usize, PromptSuggestion)> = out
         .into_iter()
         .enumerate()
@@ -367,7 +368,7 @@ pub fn generate_suggestions_with_memory(
             } else {
                 0
             };
-            let mem_delta = memory::term_score_delta(mem, &s.term);
+            let mem_delta = memory::term_score_delta_for_domain(mem, &s.term, primary_dom);
             (base_prio + mem_delta, idx, s)
         })
         .collect();

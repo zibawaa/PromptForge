@@ -39,10 +39,10 @@ const SKIP_DIRS: &[&str] = &[
 ];
 
 const SOURCE_EXTENSIONS: &[&str] = &[
-    "rs", "cpp", "cc", "cxx", "c", "h", "hpp", "inl", "cs", "gd", "gdshader", "hlsl", "hlsli",
+    "rs", "cpp", "cc", "cxx", "c", "h", "hpp", "hh", "inl", "cs", "gd", "gdshader", "hlsl", "hlsli",
     "fx", "usf", "ush", "glsl", "vert", "frag", "comp", "shader", "compute", "lua", "luau", "py",
-    "ts", "tsx", "js", "jsx", "toml", "json", "uproject", "godot", "asset", "yaml", "yml", "cmake",
-    "wgsl", "metal", "tscn", "unity",
+    "ts", "tsx", "js", "jsx", "mjs", "toml", "json", "uproject", "godot", "asset", "yaml", "yml",
+    "cmake", "wgsl", "metal", "tscn", "unity",
 ];
 
 const SHADER_EXTENSIONS: &[&str] = &[
@@ -323,68 +323,139 @@ pub fn scan_directory(root_path: &Path) -> Result<EngineProfile, String> {
         let category_default = if is_shader { "shader" } else { "pattern" };
 
         let mut file_defined_syms: Vec<String> = Vec::new();
-        // Extract explicit symbols (classes, structs, enums, traits, cbuffers)
-        for cap in symbol_regex().captures_iter(&content) {
-            if let Some(sym_match) = cap.get(1) {
-                let sym = sym_match.as_str();
-                if !stopwords.contains(sym.to_lowercase().as_str()) {
-                    *symbol_counts.entry(sym.to_string()).or_insert(0) += 2;
-                    bump_keyword(&mut keyword_scores, sym, "symbol", 5);
-                    if !file_defined_syms.iter().any(|s| s == sym) {
-                        file_defined_syms.push(sym.to_string());
+        let ast_parsed = parse_ast_file(&ext, &content, 8);
+
+        if let Some((_, ref defs, _)) = ast_parsed {
+            for def_name in defs {
+                if def_name.len() >= 3
+                    && !stopwords.contains(def_name.to_lowercase().as_str())
+                {
+                    *symbol_counts.entry(def_name.clone()).or_insert(0) += 2;
+                    bump_keyword(&mut keyword_scores, def_name, "symbol", 6);
+                    if !file_defined_syms.iter().any(|s| s == def_name) {
+                        file_defined_syms.push(def_name.clone());
+                    }
+                }
+            }
+        } else {
+            // Non-AST languages (HLSL/GLSL/WGSL/Luau/GDScript): extract symbols via regex
+            for cap in symbol_regex().captures_iter(&content) {
+                if let Some(sym_match) = cap.get(1) {
+                    let sym = sym_match.as_str();
+                    if !stopwords.contains(sym.to_lowercase().as_str()) {
+                        *symbol_counts.entry(sym.to_string()).or_insert(0) += 2;
+                        bump_keyword(&mut keyword_scores, sym, "symbol", 5);
+                        if !file_defined_syms.iter().any(|s| s == sym) {
+                            file_defined_syms.push(sym.to_string());
+                        }
                     }
                 }
             }
         }
 
         // Structural signatures & Repo-Map metadata (up to 350 source files)
-        if raw_files.len() < 350 {
-            let rel_path = path
-                .strip_prefix(root_path)
-                .ok()
-                .map(|p| p.to_string_lossy().replace('\\', "/"))
-                .unwrap_or_else(|| path.to_string_lossy().replace('\\', "/"));
-            let signatures = extract_file_signatures(&ext, &content, 8);
-            for sig in &signatures {
-                if let Some(def_name) = extract_primary_ident_from_signature(sig) {
-                    if def_name.len() >= 4
-                        && !stopwords.contains(def_name.to_lowercase().as_str())
-                        && !file_defined_syms.iter().any(|s| s == &def_name)
-                    {
-                        file_defined_syms.push(def_name);
+        let (signatures, ast_refs_for_kw) = if let Some((ast_sigs, _, refs)) = ast_parsed {
+            if raw_files.len() < 350 {
+                let rel_path = path
+                    .strip_prefix(root_path)
+                    .ok()
+                    .map(|p| p.to_string_lossy().replace('\\', "/"))
+                    .unwrap_or_else(|| path.to_string_lossy().replace('\\', "/"));
+
+                for sig in &ast_sigs {
+                    if let Some(def_name) = extract_primary_ident_from_signature(sig) {
+                        if def_name.len() >= 4
+                            && !stopwords.contains(def_name.to_lowercase().as_str())
+                            && !file_defined_syms.iter().any(|s| s == &def_name)
+                        {
+                            file_defined_syms.push(def_name);
+                        }
+                    }
+                }
+                for ds in &file_defined_syms {
+                    symbol_owners
+                        .entry(ds.clone())
+                        .or_default()
+                        .push(rel_path.clone());
+                }
+                let file_words: HashSet<String> = refs
+                    .iter()
+                    .filter(|w| w.len() >= 3)
+                    .take(1500)
+                    .cloned()
+                    .collect();
+                raw_files.push(RawFileRecord {
+                    rel_path,
+                    signatures: ast_sigs.clone(),
+                    defined_symbols: file_defined_syms,
+                    words: file_words,
+                });
+            }
+            (ast_sigs, Some(refs))
+        } else {
+            let sigs = extract_file_signatures(&ext, &content, 8);
+            if raw_files.len() < 350 {
+                let rel_path = path
+                    .strip_prefix(root_path)
+                    .ok()
+                    .map(|p| p.to_string_lossy().replace('\\', "/"))
+                    .unwrap_or_else(|| path.to_string_lossy().replace('\\', "/"));
+                for sig in &sigs {
+                    if let Some(def_name) = extract_primary_ident_from_signature(sig) {
+                        if def_name.len() >= 4
+                            && !stopwords.contains(def_name.to_lowercase().as_str())
+                            && !file_defined_syms.iter().any(|s| s == &def_name)
+                        {
+                            file_defined_syms.push(def_name);
+                        }
+                    }
+                }
+                for ds in &file_defined_syms {
+                    symbol_owners
+                        .entry(ds.clone())
+                        .or_default()
+                        .push(rel_path.clone());
+                }
+                let file_words: HashSet<String> = content
+                    .split(|c: char| !c.is_alphanumeric() && c != '_')
+                    .filter(|w| w.len() >= 4)
+                    .take(1500)
+                    .map(ToString::to_string)
+                    .collect();
+                raw_files.push(RawFileRecord {
+                    rel_path,
+                    signatures: sigs.clone(),
+                    defined_symbols: file_defined_syms,
+                    words: file_words,
+                });
+            }
+            (sigs, None)
+        };
+        let _ = signatures;
+
+        // Extract CamelCase identifiers (comment-free when AST-parsed)
+        if let Some(refs) = ast_refs_for_kw {
+            for ident in refs {
+                let lower = ident.to_lowercase();
+                if !stopwords.contains(lower.as_str()) && ident.len() <= 40 {
+                    *symbol_counts.entry(ident.clone()).or_insert(0) += 1;
+                    let phrase = split_camel_to_phrase(&ident);
+                    if !phrase.is_empty() {
+                        bump_keyword(&mut keyword_scores, &phrase, category_default, 2);
                     }
                 }
             }
-            for ds in &file_defined_syms {
-                symbol_owners
-                    .entry(ds.clone())
-                    .or_default()
-                    .push(rel_path.clone());
-            }
-            let file_words: HashSet<String> = content
-                .split(|c: char| !c.is_alphanumeric() && c != '_')
-                .filter(|w| w.len() >= 4)
-                .take(1500)
-                .map(ToString::to_string)
-                .collect();
-            raw_files.push(RawFileRecord {
-                rel_path,
-                signatures,
-                defined_symbols: file_defined_syms,
-                words: file_words,
-            });
-        }
-
-        // Extract CamelCase identifiers
-        for cap in camel_regex().captures_iter(&content) {
-            if let Some(m) = cap.get(1) {
-                let ident = m.as_str();
-                let lower = ident.to_lowercase();
-                if !stopwords.contains(lower.as_str()) && ident.len() <= 40 {
-                    *symbol_counts.entry(ident.to_string()).or_insert(0) += 1;
-                    let phrase = split_camel_to_phrase(ident);
-                    if !phrase.is_empty() {
-                        bump_keyword(&mut keyword_scores, &phrase, category_default, 2);
+        } else {
+            for cap in camel_regex().captures_iter(&content) {
+                if let Some(m) = cap.get(1) {
+                    let ident = m.as_str();
+                    let lower = ident.to_lowercase();
+                    if !stopwords.contains(lower.as_str()) && ident.len() <= 40 {
+                        *symbol_counts.entry(ident.to_string()).or_insert(0) += 1;
+                        let phrase = split_camel_to_phrase(ident);
+                        if !phrase.is_empty() {
+                            bump_keyword(&mut keyword_scores, &phrase, category_default, 2);
+                        }
                     }
                 }
             }
@@ -546,6 +617,211 @@ fn sig_line_regex() -> &'static Regex {
         )
         .unwrap()
     })
+}
+
+fn tree_sitter_language_for_ext(ext: &str) -> Option<tree_sitter::Language> {
+    match ext.to_ascii_lowercase().as_str() {
+        "rs" => Some(tree_sitter_rust::LANGUAGE.into()),
+        "cpp" | "cc" | "cxx" | "c" | "h" | "hpp" | "hh" | "inl" => {
+            Some(tree_sitter_cpp::LANGUAGE.into())
+        }
+        "ts" => Some(tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into()),
+        "tsx" => Some(tree_sitter_typescript::LANGUAGE_TSX.into()),
+        "js" | "jsx" | "mjs" => Some(tree_sitter_javascript::LANGUAGE.into()),
+        "py" => Some(tree_sitter_python::LANGUAGE.into()),
+        "cs" => Some(tree_sitter_c_sharp::LANGUAGE.into()),
+        _ => None,
+    }
+}
+
+fn find_declarator_ident<'a>(node: tree_sitter::Node<'a>, src: &'a str) -> Option<String> {
+    let mut stack = vec![node];
+    while let Some(curr) = stack.pop() {
+        match curr.kind() {
+            "identifier" | "field_identifier" | "type_identifier" => {
+                let s = curr.utf8_text(src.as_bytes()).ok()?.trim();
+                if s.len() >= 3 {
+                    return Some(s.to_string());
+                }
+            }
+            _ => {
+                let mut cursor = curr.walk();
+                let children: Vec<_> = curr.children(&mut cursor).collect();
+                for ch in children.into_iter().rev() {
+                    stack.push(ch);
+                }
+            }
+        }
+    }
+    None
+}
+
+fn has_descendant_kind(node: tree_sitter::Node<'_>, target: &str) -> bool {
+    let mut stack = vec![node];
+    let mut steps = 0usize;
+    while let Some(curr) = stack.pop() {
+        if curr.kind() == target {
+            return true;
+        }
+        steps += 1;
+        if steps > 40 {
+            continue;
+        }
+        let mut cursor = curr.walk();
+        for ch in curr.children(&mut cursor) {
+            stack.push(ch);
+        }
+    }
+    false
+}
+
+/// Real `tree-sitter` AST extraction for `.rs`, `.c/.cpp/.h/.hpp/.hh/.inl`,
+/// `.ts/.tsx`, `.js/.jsx/.mjs`, `.py`, and `.cs`.
+/// Returns `(signatures, defined_idents, referenced_idents)`, skipping comments cleanly.
+pub fn parse_ast_file(
+    ext: &str,
+    content: &str,
+    max_sigs: usize,
+) -> Option<(Vec<String>, Vec<String>, Vec<String>)> {
+    let lang = tree_sitter_language_for_ext(ext)?;
+    let bounded = if content.len() > 256 * 1024 {
+        let mut cut = 256 * 1024;
+        while cut > 0 && !content.is_char_boundary(cut) {
+            cut -= 1;
+        }
+        &content[..cut]
+    } else {
+        content
+    };
+
+    let mut parser = tree_sitter::Parser::new();
+    parser.set_language(&lang).ok()?;
+    let tree = parser.parse(bounded, None)?;
+
+    let mut signatures: Vec<String> = Vec::new();
+    let mut defined_idents: Vec<String> = Vec::new();
+    let mut referenced_set: HashSet<String> = HashSet::new();
+    let mut referenced_idents: Vec<String> = Vec::new();
+
+    let mut stack = vec![tree.root_node()];
+    while let Some(node) = stack.pop() {
+        let kind = node.kind();
+        if kind.contains("comment") {
+            continue;
+        }
+
+        let is_cpp_proto = kind == "declaration" && has_descendant_kind(node, "function_declarator");
+        let is_def = matches!(
+            kind,
+            "function_item"
+                | "struct_item"
+                | "enum_item"
+                | "trait_item"
+                | "impl_item"
+                | "type_item"
+                | "function_definition"
+                | "class_specifier"
+                | "struct_specifier"
+                | "enum_specifier"
+                | "function_declaration"
+                | "method_definition"
+                | "class_declaration"
+                | "interface_declaration"
+                | "type_alias_declaration"
+                | "enum_declaration"
+                | "class_definition"
+                | "struct_declaration"
+                | "method_declaration"
+                | "constructor_declaration"
+        ) || is_cpp_proto;
+
+        if is_def {
+            // Find the body node so we extract only the header / signature line(s).
+            let mut body_start = node.end_byte();
+            if let Some(body) = node.child_by_field_name("body") {
+                body_start = body.start_byte();
+            } else {
+                let mut cursor = node.walk();
+                for ch in node.children(&mut cursor) {
+                    if matches!(
+                        ch.kind(),
+                        "block"
+                            | "compound_statement"
+                            | "declaration_list"
+                            | "field_declaration_list"
+                            | "enum_variant_list"
+                            | "class_body"
+                            | "interface_body"
+                            | "statement_block"
+                            | "enumerator_list"
+                    ) {
+                        body_start = body_start.min(ch.start_byte());
+                    }
+                }
+            }
+
+            if body_start > node.start_byte() && body_start <= bounded.len() {
+                let raw_hdr = &bounded[node.start_byte()..body_start];
+                let clean = raw_hdr
+                    .split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ")
+                    .trim_end_matches(|c: char| matches!(c, '{' | ';' | ':' | ' '))
+                    .to_string();
+                if clean.len() >= 6
+                    && clean.len() <= 140
+                    && !signatures.iter().any(|s| s == &clean)
+                    && signatures.len() < max_sigs
+                {
+                    signatures.push(clean);
+                }
+            }
+
+            let def_name = node
+                .child_by_field_name("name")
+                .and_then(|n| n.utf8_text(bounded.as_bytes()).ok())
+                .map(|s| s.trim().to_string())
+                .or_else(|| {
+                    node.child_by_field_name("type")
+                        .and_then(|n| find_declarator_ident(n, bounded))
+                })
+                .or_else(|| {
+                    node.child_by_field_name("declarator")
+                        .and_then(|n| find_declarator_ident(n, bounded))
+                });
+
+            if let Some(name) = def_name {
+                if name.len() >= 3 && !defined_idents.iter().any(|d| d == &name) {
+                    defined_idents.push(name);
+                }
+            }
+        }
+
+        if matches!(
+            kind,
+            "identifier" | "type_identifier" | "field_identifier" | "property_identifier"
+        ) {
+            if let Ok(tok) = node.utf8_text(bounded.as_bytes()) {
+                let t = tok.trim();
+                if t.len() >= 3
+                    && t.chars()
+                        .next()
+                        .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+                    && referenced_set.insert(t.to_string())
+                {
+                    referenced_idents.push(t.to_string());
+                }
+            }
+        }
+
+        let mut cursor = node.walk();
+        let children: Vec<_> = node.children(&mut cursor).collect();
+        for ch in children.into_iter().rev() {
+            stack.push(ch);
+        }
+    }
+
+    Some((signatures, defined_idents, referenced_idents))
 }
 
 fn extract_file_signatures(_ext: &str, content: &str, max_sigs: usize) -> Vec<String> {
@@ -989,5 +1265,105 @@ void DeferredLightingCS() { /* async_compute brdf */ }
         assert!(map_lines
             .iter()
             .any(|l| l.contains("ParryStateMachine.cs") && l.contains("ParryWindowController")));
+    }
+
+    #[test]
+    fn parses_real_tree_sitter_ast_signatures_and_call_edges() {
+        let dir = tempdir().expect("create temp dir");
+        let root = dir.path();
+
+        fs::create_dir_all(root.join("src/combat")).unwrap();
+        fs::create_dir_all(root.join("src/input")).unwrap();
+        fs::create_dir_all(root.join("scripts")).unwrap();
+
+        fs::write(
+            root.join("src/combat/parry_solver.rs"),
+            r#"
+// fn FakeCommentedOutFunction() {}
+/* struct FakeBlockCommentStruct {} */
+pub struct ParryWindowState {
+    pub active_ms: f32,
+}
+
+pub fn evaluate_parry_deflection(window_ms: f32) -> bool {
+    window_ms > 0.0
+}
+"#,
+        )
+        .unwrap();
+
+        fs::write(
+            root.join("src/input/combat_loop.ts"),
+            r#"
+// function FakeIgnoredTs() {}
+export class CombatLoopDriver {
+    tickParry(dt: number): boolean {
+        return evaluate_parry_deflection(dt);
+    }
+}
+"#,
+        )
+        .unwrap();
+
+        fs::write(
+            root.join("src/combat/hitbox_trace.cpp"),
+            r#"
+// class FakeCommentedCppPass {};
+class HitboxSweepSolver {
+public:
+    bool SweepArc(float radius, ParryWindowState* state) {
+        return state->active_ms > 0.0f && radius > 0.0f;
+    }
+};
+"#,
+        )
+        .unwrap();
+
+        fs::write(
+            root.join("scripts/analyze_frames.py"),
+            r#"
+# def fake_commented_py(): pass
+def summarize_parry_telemetry(samples: list[float]) -> float:
+    return sum(samples) / max(len(samples), 1)
+"#,
+        )
+        .unwrap();
+
+        let (rs_sigs, rs_defs, rs_refs) = parse_ast_file(
+            "rs",
+            &fs::read_to_string(root.join("src/combat/parry_solver.rs")).unwrap(),
+            8,
+        )
+        .expect("rust AST parse succeeds");
+        assert!(rs_defs.iter().any(|d| d == "ParryWindowState"));
+        assert!(rs_defs.iter().any(|d| d == "evaluate_parry_deflection"));
+        assert!(!rs_defs.iter().any(|d| d.contains("FakeCommented")));
+        assert!(!rs_refs.iter().any(|r| r.contains("FakeBlockComment")));
+        assert!(rs_sigs.iter().any(|s| s.contains("evaluate_parry_deflection")));
+
+        let (_, py_defs, _) = parse_ast_file(
+            "py",
+            &fs::read_to_string(root.join("scripts/analyze_frames.py")).unwrap(),
+            8,
+        )
+        .expect("python AST parse succeeds");
+        assert!(py_defs.iter().any(|d| d == "summarize_parry_telemetry"));
+        assert!(!py_defs.iter().any(|d| d == "fake_commented_py"));
+
+        let profile = scan_directory(root).expect("scan repo with multi-language ASTs");
+        assert!(!profile.symbols.iter().any(|s| s.contains("FakeCommented")));
+
+        let ts_summary = profile
+            .file_summaries
+            .iter()
+            .find(|f| f.rel_path.ends_with("combat_loop.ts"))
+            .expect("combat_loop.ts summary exists");
+        assert!(
+            ts_summary
+                .referenced_files
+                .iter()
+                .any(|rf| rf.ends_with("parry_solver.rs")),
+            "AST call reference from TypeScript to Rust symbol builds call edge"
+        );
     }
 }
