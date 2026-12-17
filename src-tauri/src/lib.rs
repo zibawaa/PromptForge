@@ -8,6 +8,7 @@ mod github_skills;
 mod hub;
 mod linter;
 mod llm_profiles;
+mod local_brain;
 mod macros;
 mod memory;
 mod models;
@@ -43,12 +44,12 @@ use tauri_plugin_updater::UpdaterExt;
 
 use crate::audio::AudioRecorder;
 use crate::models::{
-    AppSettings, ContextAttachment, DictionaryMatch, EngineProfile, HardwareAccelStatus,
-    HubPublishRequest, HubStatus, HubSyncSummary, LintReport, LiveTranscriptEvent,
-    MatchedVoiceMacro, MemoryStore, PrecisionReport, PromptSuggestion, PromptTelemetryPayload,
-    PstackSkill, ScrubReport, ShorthandEntry, SpeechRepairResult, StudioRecipe, SynthesizeRequest,
-    SynthesizeResult, TranscriptionOutput, UpdateStatus, VoiceCommandResult, VoiceMacro,
-    WhisperModelStatus,
+    AppSettings, BrainModelStatus, ContextAttachment, DictionaryMatch, EngineProfile,
+    HardwareAccelStatus, HubPublishRequest, HubStatus, HubSyncSummary, LintReport,
+    LiveTranscriptEvent, MatchedVoiceMacro, MemoryStore, PipelineProgress, PrecisionReport,
+    PromptSuggestion, PromptTelemetryPayload, PstackSkill, ScrubReport, ShorthandEntry,
+    SpeechRepairResult, StudioRecipe, SynthesizeRequest, SynthesizeResult, TranscriptionOutput,
+    UpdateStatus, VoiceCommandResult, VoiceMacro, WhisperModelStatus,
 };
 use crate::stt::LocalWhisperEngine;
 
@@ -624,6 +625,46 @@ async fn synthesize_prompt(
     let sound_enabled = settings.sound_effects_enabled;
     let profiles = storage::load_engine_profiles();
     let skills = pstack::load_all_skills();
+    let mut req = req;
+
+    // Tier 2 Local Qwen3 Brain enrichment (zero-key, runs only when enabled & downloaded)
+    if settings.local_slm_enabled
+        && req.domain_override.as_deref().map(str::trim).unwrap_or("").is_empty()
+    {
+        let status = local_brain::get_brain_model_status(&settings.local_slm_model, &settings);
+        if status.is_some_and(|s| s.downloaded) {
+            let _ = app.emit(
+                "pipeline-progress",
+                PipelineProgress {
+                    stage: "local_brain".to_string(),
+                    label: format!("ANALYZING INTENT ({})", settings.local_slm_model.to_uppercase()),
+                    detail: "Running local quantized Qwen3 model to extract primary goal & domain...".to_string(),
+                    percent: 22,
+                },
+            );
+            let txt_for_brain = req.transcript.clone();
+            let settings_for_brain = settings.clone();
+            if let Ok(Some(analysis)) = tauri::async_runtime::spawn_blocking(move || {
+                local_brain::analyze_prompt_with_qwen3(&txt_for_brain, &settings_for_brain)
+            })
+            .await
+            {
+                if let Some(dom) = analysis.domain_id {
+                    req.domain_override = Some(dom);
+                }
+                for ent in analysis.core_entities {
+                    if !req
+                        .extra_keywords
+                        .iter()
+                        .any(|k| k.eq_ignore_ascii_case(&ent))
+                    {
+                        req.extra_keywords.push(ent);
+                    }
+                }
+            }
+        }
+    }
+
     let out = pipeline::synthesize_prompt(&app, &settings, &req, &profiles, &skills).await?;
 
     // Prompts are NEVER added to the learning database automatically on forge —
@@ -1482,6 +1523,64 @@ struct UpdateDownloadProgressPayload {
 }
 
 #[tauri::command]
+fn get_local_brain_status(state: State<'_, AppState>) -> Result<Vec<BrainModelStatus>, String> {
+    let settings = state
+        .settings
+        .lock()
+        .map_err(|_| "Settings lock poisoned".to_string())?
+        .clone();
+    Ok(local_brain::list_brain_statuses(&settings))
+}
+
+#[tauri::command]
+async fn download_local_brain_model(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    model_id: String,
+) -> Result<BrainModelStatus, String> {
+    let settings = state
+        .settings
+        .lock()
+        .map_err(|_| "Settings lock poisoned".to_string())?
+        .clone();
+    local_brain::download_brain_model(&app, &model_id, &settings).await
+}
+
+#[tauri::command]
+fn delete_local_brain_model(
+    state: State<'_, AppState>,
+    model_id: String,
+) -> Result<Vec<BrainModelStatus>, String> {
+    let settings = state
+        .settings
+        .lock()
+        .map_err(|_| "Settings lock poisoned".to_string())?
+        .clone();
+    local_brain::delete_brain_model(&model_id, &settings)
+}
+
+#[tauri::command]
+async fn analyze_prompt_brain(
+    state: State<'_, AppState>,
+    transcript: String,
+) -> Result<Option<local_brain::BrainAnalysis>, String> {
+    let settings = state
+        .settings
+        .lock()
+        .map_err(|_| "Settings lock poisoned".to_string())?
+        .clone();
+    if !settings.local_slm_enabled {
+        return Ok(None);
+    }
+    let res = tauri::async_runtime::spawn_blocking(move || {
+        local_brain::analyze_prompt_with_qwen3(&transcript, &settings)
+    })
+    .await
+    .map_err(|e| format!("Local brain worker error: {e}"))?;
+    Ok(res)
+}
+
+#[tauri::command]
 async fn check_for_updates(app: AppHandle) -> Result<UpdateStatus, String> {
     let current_version = app.package_info().version.to_string();
     let releases_url = "https://github.com/zibawaa/PromptForge/releases/latest".to_string();
@@ -1883,6 +1982,10 @@ pub fn run() {
             match_voice_macros_cmd,
             check_for_updates,
             install_update,
+            get_local_brain_status,
+            download_local_brain_model,
+            delete_local_brain_model,
+            analyze_prompt_brain,
         ])
         .run(tauri::generate_context!())
         .expect("error while running PromptForge application");

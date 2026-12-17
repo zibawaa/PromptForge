@@ -44,6 +44,7 @@ import {
 } from "./components/WebBriefBuilder";
 import type {
   AppSettings,
+  BrainModelStatus,
   BugBrief,
   ContextAttachment,
   EngineProfile,
@@ -103,6 +104,9 @@ const DEFAULT_SETTINGS: AppSettings = {
   client_install_id: "",
   auto_scrub_secrets: true,
   minimize_to_tray_on_close: true,
+  local_embeddings_enabled: true,
+  local_slm_enabled: true,
+  local_slm_model: "qwen3-0.6b",
 };
 
 function stripExampleClauses(text: string): string {
@@ -204,6 +208,7 @@ export function App() {
   const [showSettingsModal, setShowSettingsModal] = useState(false);
   const [tutorialOpen, setTutorialOpen] = useState(false);
   const [preForgeModalOpen, setPreForgeModalOpen] = useState(false);
+  const [brainStatuses, setBrainStatuses] = useState<BrainModelStatus[]>([]);
 
   const [whisperStatus, setWhisperStatus] = useState<WhisperModelStatus | null>(
     null
@@ -368,6 +373,7 @@ export function App() {
           setResult(loadedHistory[0]);
         }
         void refreshWhisperStatus(loadedSettings.whisper_model);
+        api.getLocalBrainStatus().then(setBrainStatuses).catch(() => {});
       } catch (err) {
         setErrorMsg(String(err));
       } finally {
@@ -1090,6 +1096,7 @@ export function App() {
     setSettings(saved);
     setEnableWebResearch(saved.enable_web_research);
     await refreshWhisperStatus(saved.whisper_model);
+    api.getLocalBrainStatus().then(setBrainStatuses).catch(() => {});
   };
 
   const handleSelectMic = async (mic: string | null) => {
@@ -1298,6 +1305,29 @@ export function App() {
     if (!cleaned) {
       void runSynthesize();
       return;
+    }
+    const slmActive = brainStatuses.some((b) => b.kind === "slm" && b.active);
+    if (
+      slmActive &&
+      acceptedSuggestionIds.length === 0 &&
+      dismissedSuggestionIds.length === 0
+    ) {
+      try {
+        await api.analyzePromptBrain(cleaned);
+        const fresh = await api.getPromptSuggestions(
+          cleaned,
+          activeProfileId,
+          acceptedSuggestionIds,
+          dismissedSuggestionIds
+        );
+        if (fresh.length > 0) {
+          setSuggestions(fresh);
+          setPreForgeModalOpen(true);
+          return;
+        }
+      } catch {
+        // Non-fatal — fall through
+      }
     }
     if (suggestions.length > 0) {
       setPreForgeModalOpen(true);
@@ -2458,6 +2488,25 @@ export function App() {
                 : `GET ${settings.whisper_model}`}
           </button>
           <span>DSP: {settings.noise_suppression_enabled ? "ON" : "OFF"}</span>
+          <button
+            type="button"
+            onClick={() => setShowSettingsModal(true)}
+            className="transition-colors hover:text-[#EBEBEB]"
+          >
+            BRAIN:{" "}
+            {(() => {
+              const emb = brainStatuses.some(
+                (b) => b.kind === "embeddings" && b.active
+              );
+              const slm = brainStatuses.find(
+                (b) => b.kind === "slm" && b.active
+              );
+              if (emb && slm) return `MINILM + ${slm.id.toUpperCase()}`;
+              if (slm) return slm.id.toUpperCase();
+              if (emb) return "MINILM";
+              return "GET LOCAL AI";
+            })()}
+          </button>
         </div>
         <div className="flex items-center gap-4">
           <span>ENGINE: {activeProfile ? activeProfile.name : "NONE"}</span>

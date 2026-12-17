@@ -65,6 +65,38 @@ pub fn generate_suggestions_with_memory(
     let mut out: Vec<PromptSuggestion> = Vec::new();
     let mut seen_ids: HashSet<String> = HashSet::new();
 
+    // 0. Custom Local Qwen3 Brain Clarifying Questions (if downloaded & analyzed for this prompt)
+    if let Some(brain) = crate::local_brain::get_cached_brain_analysis(clean) {
+        for (idx, bq) in brain.clarifying_questions.into_iter().enumerate() {
+            let qid = format!("ai_brain_q_{}", idx + 1);
+            if accepted_set.contains(&qid)
+                || dismissed_set.contains(&qid)
+                || !seen_ids.insert(qid.clone())
+            {
+                continue;
+            }
+            let opts = if bq.options.is_empty() {
+                vec!["Yes, include this".to_string(), "Keep minimal".to_string()]
+            } else {
+                bq.options
+            };
+            let first_opt = opts.first().cloned().unwrap_or_default();
+            out.push(PromptSuggestion {
+                id: qid,
+                term: format!("AI Brain ({})", brain.backend_used),
+                question: bq.question,
+                why_suggested: "Generated locally by your downloaded Qwen3 model from your exact prompt.".to_string(),
+                category: "ai_brain".to_string(),
+                inject_keyword: first_opt.clone(),
+                inject_clause: first_opt,
+                quick_options: opts,
+                allow_custom_answer: true,
+                answer_placeholder: "Type your exact preference...".to_string(),
+                roadmap_pillar: bq.pillar,
+            });
+        }
+    }
+
     let is_blocked = |entry: &DictEntry| -> bool {
         let id_l = entry.id.to_lowercase();
         let can_l = entry.canonical.to_lowercase();
@@ -747,7 +779,9 @@ pub fn generate_suggestions_with_memory(
         .into_iter()
         .enumerate()
         .map(|(idx, s)| {
-            let base_prio = if s.category == "video" {
+            let base_prio = if s.category == "ai_brain" {
+                24
+            } else if s.category == "video" {
                 20
             } else if matches!(
                 s.category.as_str(),

@@ -6,6 +6,8 @@ import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import type {
   AppSettings,
   AudioLevelEvent,
+  BrainDownloadProgress,
+  BrainModelStatus,
   ContextAttachment,
   DictionaryMatch,
   EngineProfile,
@@ -220,6 +222,14 @@ export const api = {
   checkForUpdates: () => invoke<UpdateStatus>("check_for_updates"),
   installUpdate: () => invoke<void>("install_update"),
 
+  getLocalBrainStatus: () => invoke<BrainModelStatus[]>("get_local_brain_status"),
+  downloadLocalBrainModel: (modelId: string) =>
+    invoke<BrainModelStatus>("download_local_brain_model", { modelId }),
+  deleteLocalBrainModel: (modelId: string) =>
+    invoke<BrainModelStatus[]>("delete_local_brain_model", { modelId }),
+  analyzePromptBrain: (transcript: string) =>
+    invoke<unknown>("analyze_prompt_brain", { transcript }),
+
   lookupDictionaryMatches: (
     transcript: string,
     engineProfileId: string | null
@@ -304,6 +314,13 @@ export const api = {
 
   onTrayCheckUpdates: (cb: () => void): Promise<UnlistenFn> =>
     listen<void>("tray-check-updates", () => cb()),
+
+  onBrainDownloadProgress: (
+    cb: (ev: BrainDownloadProgress) => void
+  ): Promise<UnlistenFn> =>
+    listen<BrainDownloadProgress>("brain-download-progress", (event) =>
+      cb(event.payload)
+    ),
 };
 
 export async function pickContextFile(): Promise<string | null> {

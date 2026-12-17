@@ -1087,6 +1087,11 @@ pub fn classify_domains(
         .collect();
 
     let allow_video_pack = has_explicit_video_creation_intent(transcript);
+    let semantic_scores: std::collections::HashMap<&'static str, f32> =
+        crate::local_brain::semantic_domain_scores(&primary_lower)
+            .unwrap_or_default()
+            .into_iter()
+            .collect();
     let is_port_optimization = (lower.contains("pc port")
         || lower.contains("port to pc")
         || lower.contains("xbox")
@@ -1168,6 +1173,11 @@ pub fn classify_domains(
                     if contains_word_boundary(&primary_lower, pat) {
                         score += 16;
                     }
+                }
+            }
+            if let Some(&sim) = semantic_scores.get(pack.id) {
+                if sim > 0.24 {
+                    score += ((sim - 0.24) * 90.0).min(42.0) as u32;
                 }
             }
             (pack, score)

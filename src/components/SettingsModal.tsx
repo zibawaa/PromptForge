@@ -4,6 +4,8 @@ import { Check, Download, Loader2, Plus, RefreshCw, Save, Trash2, Upload, X } fr
 import { api, copyToClipboard } from "../api";
 import type {
   AppSettings,
+  BrainDownloadProgress,
+  BrainModelStatus,
   EngineProfile,
   HardwareAccelStatus,
   HubStatus,
@@ -78,6 +80,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [updateProgress, setUpdateProgress] =
     useState<UpdateDownloadProgress | null>(null);
 
+  // Local Semantic Brain (Tier 1 MiniLM Embeddings + Tier 2 Qwen3 GGUF)
+  const [brainStatuses, setBrainStatuses] = useState<BrainModelStatus[]>([]);
+  const [downloadingBrainId, setDownloadingBrainId] = useState<string | null>(
+    null
+  );
+  const [brainProgress, setBrainProgress] =
+    useState<BrainDownloadProgress | null>(null);
+
   const loadMemoryAndStatus = useCallback(async () => {
     try {
       const m = await api.getMemorySnapshot();
@@ -97,20 +107,62 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     } catch {
       // Ignore
     }
+    try {
+      const bs = await api.getLocalBrainStatus();
+      setBrainStatuses(bs);
+    } catch {
+      // Ignore
+    }
   }, []);
 
   useEffect(() => {
     api.getHardwareAccelStatus().then(setHwStatus).catch(() => {});
     void loadMemoryAndStatus();
     let unlisten: (() => void) | undefined;
+    let unlistenBrain: (() => void) | undefined;
     api
       .onUpdateDownloadProgress((ev) => setUpdateProgress(ev))
       .then((fn) => {
         unlisten = fn;
       })
       .catch(() => {});
-    return () => unlisten?.();
+    api
+      .onBrainDownloadProgress((ev) => setBrainProgress(ev))
+      .then((fn) => {
+        unlistenBrain = fn;
+      })
+      .catch(() => {});
+    return () => {
+      unlisten?.();
+      unlistenBrain?.();
+    };
   }, [loadMemoryAndStatus]);
+
+  const handleDownloadBrain = async (modelId: string) => {
+    setDownloadingBrainId(modelId);
+    setBrainProgress(null);
+    setStatusNote(null);
+    try {
+      await api.downloadLocalBrainModel(modelId);
+      const updated = await api.getLocalBrainStatus();
+      setBrainStatuses(updated);
+      setStatusNote({ ok: true, msg: `Downloaded ${modelId} locally.` });
+    } catch (err) {
+      setStatusNote({ ok: false, msg: String(err) });
+    } finally {
+      setDownloadingBrainId(null);
+      setBrainProgress(null);
+    }
+  };
+
+  const handleDeleteBrain = async (modelId: string) => {
+    try {
+      const updated = await api.deleteLocalBrainModel(modelId);
+      setBrainStatuses(updated);
+    } catch (err) {
+      setStatusNote({ ok: false, msg: String(err) });
+    }
+  };
 
   const handleSaveMacro = async () => {
     if (!macroTrigger.trim()) return;
@@ -576,6 +628,150 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <span>PREFER GPU CUDA</span>
           </label>
         </div>
+      </div>
+
+      {/* Section 1B: Local Semantic Brain (Tier 1 MiniLM + Tier 2 Qwen3 GGUF) */}
+      <div className="space-y-3 border border-[var(--line)] bg-[#0A0A0A] p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="font-mono text-[10px] tracking-[0.14em] text-[var(--ink-2)] uppercase">
+              1B. LOCAL SEMANTIC BRAIN (ZERO API KEYS · OFFLINE)
+            </h3>
+            <p className="mt-1 text-[11px] text-[var(--ink-3)]">
+              MiniLM embeddings (~87 MB) + Qwen3 Q8_0 GGUF via candle (smallest Qwen 4 open release is 35B MoE).
+            </p>
+          </div>
+        </div>
+
+        {(() => {
+          const minilm = brainStatuses.find((b) => b.id === "minilm-l6-v2");
+          const selectedSlmId = form.local_slm_model || "qwen3-0.6b";
+          const slm = brainStatuses.find((b) => b.id === selectedSlmId);
+          return (
+            <div className="space-y-2.5">
+              {/* Tier 1: MiniLM Embeddings */}
+              <div className="flex flex-wrap items-center justify-between gap-2 border border-[var(--line)] bg-[#161616] px-3 py-2.5 text-xs">
+                <label className="flex cursor-pointer items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={form.local_embeddings_enabled}
+                    onChange={(e) =>
+                      setForm({
+                        ...form,
+                        local_embeddings_enabled: e.target.checked,
+                      })
+                    }
+                  />
+                  <span className="text-[#EBEBEB]">
+                    Tier 1: all-MiniLM-L6-v2 Embeddings (~87 MB · &lt;20ms)
+                  </span>
+                </label>
+                <div className="flex items-center gap-1.5">
+                  {minilm?.downloaded ? (
+                    <>
+                      <span className="inline-flex items-center gap-1 border border-[var(--line-strong)] bg-[#0A0A0A] px-2 py-0.5 font-mono text-[10px] text-[#EBEBEB] uppercase">
+                        <Check className="h-3 w-3" />
+                        READY ({minilm.size_mb} MB)
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => void handleDeleteBrain("minilm-l6-v2")}
+                        title="Remove MiniLM model"
+                        className="border border-[var(--line)] bg-[#0A0A0A] p-1 text-[var(--ink-3)] hover:text-[#EBEBEB]"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={downloadingBrainId !== null}
+                      onClick={() => void handleDownloadBrain("minilm-l6-v2")}
+                      className="inline-flex items-center gap-1.5 bg-[#EBEBEB] px-2.5 py-1 font-mono text-[10px] font-medium text-[#0A0A0A] uppercase hover:bg-white disabled:opacity-45"
+                    >
+                      {downloadingBrainId === "minilm-l6-v2" ? (
+                        <>
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                          <span>{brainProgress?.percent ?? 0}%</span>
+                        </>
+                      ) : (
+                        <>
+                          <Download className="h-3 w-3" />
+                          <span>GET 87 MB</span>
+                        </>
+                      )}
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Tier 2: Qwen3 Local GGUF Brain */}
+              <div className="flex flex-wrap items-center justify-between gap-2 border border-[var(--line)] bg-[#161616] px-3 py-2.5 text-xs">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <label className="flex cursor-pointer items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={form.local_slm_enabled}
+                      onChange={(e) =>
+                        setForm({ ...form, local_slm_enabled: e.target.checked })
+                      }
+                    />
+                    <span className="text-[#EBEBEB]">Tier 2: Qwen3 Local Brain</span>
+                  </label>
+                  <select
+                    value={selectedSlmId}
+                    onChange={(e) =>
+                      setForm({ ...form, local_slm_model: e.target.value })
+                    }
+                    className="border border-[var(--line)] bg-[#0A0A0A] px-2 py-1 font-mono text-[11px] text-[#EBEBEB] outline-none"
+                  >
+                    <option value="qwen3-0.6b">Qwen3 0.6B Q8_0 (~621 MB · Fast)</option>
+                    <option value="qwen3-1.7b">Qwen3 1.7B Q8_0 (~1.76 GB · Deep)</option>
+                  </select>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  {slm?.downloaded ? (
+                    <>
+                      <span className="inline-flex items-center gap-1 border border-[var(--line-strong)] bg-[#0A0A0A] px-2 py-0.5 font-mono text-[10px] text-[#EBEBEB] uppercase">
+                        <Check className="h-3 w-3" />
+                        READY ({slm.size_mb} MB)
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => void handleDeleteBrain(selectedSlmId)}
+                        title="Remove Qwen3 model"
+                        className="border border-[var(--line)] bg-[#0A0A0A] p-1 text-[var(--ink-3)] hover:text-[#EBEBEB]"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={downloadingBrainId !== null}
+                      onClick={() => void handleDownloadBrain(selectedSlmId)}
+                      className="inline-flex items-center gap-1.5 bg-[#EBEBEB] px-2.5 py-1 font-mono text-[10px] font-medium text-[#0A0A0A] uppercase hover:bg-white disabled:opacity-45"
+                    >
+                      {downloadingBrainId === selectedSlmId ? (
+                        <>
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                          <span>{brainProgress?.percent ?? 0}%</span>
+                        </>
+                      ) : (
+                        <>
+                          <Download className="h-3 w-3" />
+                          <span>
+                            GET {selectedSlmId === "qwen3-1.7b" ? "1.76 GB" : "621 MB"}
+                          </span>
+                        </>
+                      )}
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          );
+        })()}
       </div>
 
       {/* Section 2: Wording & Research */}

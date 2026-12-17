@@ -1,6 +1,6 @@
 [package]
 name = "prompt-forge"
-version = "0.3.1"
+version = "0.4.0"
 description = "Voice-first advanced prompt engineering studio powered by Rust, live research, local engine scanning, and pstack skills"
 authors = ["PromptForge"]
 edition = "2021"

@@ -51,6 +51,27 @@ export interface AppSettings {
   client_install_id: string;
   auto_scrub_secrets: boolean;
   minimize_to_tray_on_close: boolean;
+  local_embeddings_enabled: boolean;
+  local_slm_enabled: boolean;
+  local_slm_model: string;
+}
+
+export interface BrainModelStatus {
+  id: string;
+  name: string;
+  kind: "embeddings" | "slm" | string;
+  downloaded: boolean;
+  size_mb: number;
+  model_dir: string;
+  active: boolean;
+}
+
+export interface BrainDownloadProgress {
+  model_id: string;
+  file: string;
+  downloaded_bytes: number;
+  total_bytes: number;
+  percent: number;
 }
 
 export interface KeywordEntry {

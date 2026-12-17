@@ -38,6 +38,9 @@ pub struct AppSettings {
     pub auto_scrub_secrets: bool,
     pub minimize_to_tray_on_close: bool,
     pub sidetone_migrated_off: bool,
+    pub local_embeddings_enabled: bool,
+    pub local_slm_enabled: bool,
+    pub local_slm_model: String,
 }
 
 impl Default for AppSettings {
@@ -76,8 +79,31 @@ impl Default for AppSettings {
             auto_scrub_secrets: true,
             minimize_to_tray_on_close: true,
             sidetone_migrated_off: false,
+            local_embeddings_enabled: true,
+            local_slm_enabled: true,
+            local_slm_model: "qwen3-0.6b".to_string(),
         }
     }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BrainModelStatus {
+    pub id: String,
+    pub name: String,
+    pub kind: String, // "embeddings" | "slm"
+    pub downloaded: bool,
+    pub size_mb: u64,
+    pub model_dir: String,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BrainDownloadProgress {
+    pub model_id: String,
+    pub file: String,
+    pub downloaded_bytes: u64,
+    pub total_bytes: u64,
+    pub percent: u8,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
