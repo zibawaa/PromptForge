@@ -9,7 +9,7 @@ on:
       tag:
         description: "Release tag to attach multi-OS installers and updater manifest to"
         required: false
-        default: "v0.3.0"
+        default: "v0.3.1"
 
 permissions:
   contents: write
@@ -252,7 +252,7 @@ jobs:
 
           manifest = {
               "version": version,
-              "notes": f"PromptForge {tag} — Local Secret Scrubber, Drag-and-Drop Context Attachments, Contradiction & Token Linter, Follow-Up Correction Mode, Presentation & Bug Briefs, Apple Silicon Metal Whisper, System Tray, Voice Macros, and Signed In-App Auto-Updater.",
+              "notes": f"PromptForge {tag} — Example-clause-aware domain analysis (for example / e.g. no longer hijacks primary intent), expanded UI/App & AI-agent canvas vocabulary + clarifying questions, and zero false-positive scope linter warnings.",
               "pub_date": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
               "platforms": platforms,
           }

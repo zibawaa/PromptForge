@@ -30,6 +30,7 @@ pub fn generate_suggestions_with_memory(
     }
 
     let lower = clean.to_lowercase();
+    let primary_lower = domains::strip_example_clauses(clean).to_lowercase();
     let accepted_set: HashSet<String> = accepted_ids
         .iter()
         .map(|s| s.trim().to_lowercase())
@@ -47,13 +48,15 @@ pub fn generate_suggestions_with_memory(
 
     let context_noun = if domain_ids.contains(&"video_production") {
         "video"
-    } else if lower.contains("game")
+    } else if domain_ids.first().copied() == Some("ui_app") {
+        "application"
+    } else if primary_lower.contains("game")
         || profile
             .map(|p| !p.detected_engines.is_empty())
             .unwrap_or(false)
     {
         "game"
-    } else if lower.contains("shader") || lower.contains("render") {
+    } else if primary_lower.contains("shader") || primary_lower.contains("render") {
         "renderer"
     } else {
         "project"
@@ -561,13 +564,98 @@ pub fn generate_suggestions_with_memory(
         }
     }
 
-    // 4. Game & Engine Context Questions: trigger ONLY on explicit game-making intent (not porting/emulating existing games or pure shader/lighting requests)
+    // 3E. Interactive Application, Canvas & Agent Tooling Questions (`ui_app`)
+    let is_ui_app_intent = !is_video_intent
+        && !is_presentation_intent
+        && domain_ids.first().copied() == Some("ui_app");
+    if is_ui_app_intent {
+        let has_any = |terms: &[&str]| terms.iter().any(|t| lower.contains(t));
+        let app_questions: &[(&str, &str, &str, &str, &str, &[&str], &[&str], &str, &str)] = &[
+            (
+                "app_platform_stack",
+                "App Platform & Stack",
+                "What platform and tech stack should this application run on (Web app, Desktop Tauri/Electron, React + Canvas library)?",
+                "Locks the runtime, canvas renderer (e.g. React Flow / tldraw / Konva), and language before code generation",
+                "TypeScript + React interactive canvas app (React Flow / HTML5 Canvas) packaged for Web or Tauri desktop",
+                &["tauri", "electron", "next.js", "nextjs", "react", "svelte", "vue", "flutter", "swiftui"],
+                &["Web App (React + TypeScript + Canvas)", "Desktop App (Tauri + Rust + React)", "Electron Desktop App", "VS Code / IDE Panel Extension"],
+                "e.g. Local-first Tauri desktop app with React Flow canvas",
+                "audience_context",
+            ),
+            (
+                "app_agent_protocol",
+                "AI Agent Skill / Integration Protocol",
+                "How should AI agents connect and post items, images, or arrows onto the board?",
+                "Defines a concrete tool/API contract (MCP server, local REST/WebSocket, or skill CLI) instead of vague agent communication",
+                "local MCP server + WebSocket bridge with typed tools (add_node, upload_image, connect_arrow, read_comments) for bidirectional agent-prompter feedback",
+                &["mcp", "websocket", "rest api", "json-rpc", "cli tool", "ipc"],
+                &["MCP Server + Local WebSocket Bridge", "Local HTTP REST API + Skill CLI", "JSON File Watcher / Shared Workspace", "No external agent bridge needed"],
+                "e.g. MCP tool calls so Claude/Cursor can post images & read my comments",
+                "scope_budget",
+            ),
+            (
+                "app_data_persistence",
+                "Board Storage & Sync",
+                "How should boards, uploaded images, and prompter comments be persisted?",
+                "Prevents losing visual boards on reload and clarifies single-user local vs cloud multi-user storage",
+                "local-first JSON/SQLite board snapshots with asset storage, undo/redo history, and real-time UI updates",
+                &["sqlite", "postgres", "supabase", "localstorage", "indexeddb", "undo/redo"],
+                &["Local-first SQLite / JSON + Undo/Redo", "In-memory session + Export/Import JSON", "Cloud sync (Supabase / Postgres)", "Git-friendly workspace folder"],
+                "e.g. Save boards + images in a local project folder",
+                "style_constraints",
+            ),
+            (
+                "app_ux_verification",
+                "Interactive Canvas & Verification",
+                "Which interactive tools and verification checks are essential (pan/zoom, drag/drop images, comment pins, keyboard shortcuts)?",
+                "Ensures smooth 60fps canvas interaction, clear empty/error states, and automated tests",
+                "smooth 60fps pan/zoom, draggable media nodes, directional arrows, pinned comment threads, and automated state/typecheck tests",
+                &["pan/zoom", "undo", "keyboard shortcut", "unit test", "playwright"],
+                &["Pan/Zoom + Drag Images + Comment Pins + Tests", "Keyboard shortcuts + Undo/Redo + Export", "Minimal MVP: post nodes, arrows & comments"],
+                "e.g. Freehand highlight + comment pin on uploaded 3D model renders",
+                "verification",
+            ),
+        ];
+
+        for &(qid, term, question, why, clause, skip_terms, opts, placeholder, pillar) in app_questions {
+            if accepted_set.contains(qid)
+                || accepted_set.contains(&term.to_lowercase())
+                || dismissed_set.contains(qid)
+                || dismissed_set.contains(&term.to_lowercase())
+                || has_any(skip_terms)
+                || !seen_ids.insert(qid.to_string())
+            {
+                continue;
+            }
+            out.push(PromptSuggestion {
+                id: qid.to_string(),
+                term: term.to_string(),
+                question: question.to_string(),
+                why_suggested: why.to_string(),
+                category: "ui_app".to_string(),
+                inject_keyword: term.to_string(),
+                inject_clause: clause.to_string(),
+                quick_options: opts.iter().map(|s| (*s).to_string()).collect(),
+                allow_custom_answer: true,
+                answer_placeholder: placeholder.to_string(),
+                roadmap_pillar: pillar.to_string(),
+            });
+        }
+    }
+
+    // 4. Game & Engine Context Questions: trigger ONLY on explicit game-making intent in the PRIMARY (non-example) clause
     let primary_is_game_combat = matches!(
         domain_ids.first().copied(),
         Some("game_combat" | "engine_systems")
     );
-    let is_explicit_game_making = primary_is_game_combat && is_explicit_game_making_intent(&lower);
+    let primary_is_non_game_app = matches!(
+        domain_ids.first().copied(),
+        Some("ui_app" | "web_design" | "presentations_docs")
+    );
+    let is_explicit_game_making =
+        primary_is_game_combat && is_explicit_game_making_intent(&primary_lower);
     let is_game_intent = !is_video_intent
+        && !primary_is_non_game_app
         && (is_explicit_game_making
             || [
                 "game design",
@@ -581,7 +669,7 @@ pub fn generate_suggestions_with_memory(
                 "developing a game",
             ]
             .iter()
-            .any(|p| lower.contains(p)));
+            .any(|p| primary_lower.contains(p)));
 
     if is_game_intent {
         let has_any = |terms: &[&str]| terms.iter().any(|t| lower.contains(t));
@@ -663,7 +751,7 @@ pub fn generate_suggestions_with_memory(
                 20
             } else if matches!(
                 s.category.as_str(),
-                "game_context" | "web_design" | "presentation" | "general"
+                "game_context" | "web_design" | "presentation" | "ui_app" | "general"
             ) {
                 12
             } else if s.category == "clarify" {
@@ -868,5 +956,26 @@ mod tests {
             .iter()
             .filter(|s| s.category == "general")
             .all(|s| !s.quick_options.is_empty() && s.allow_custom_answer));
+    }
+
+    #[test]
+    fn generates_ui_app_questions_without_game_context_when_game_is_in_example_clause() {
+        let sugs = generate_suggestions_with_memory(
+            "I want to make an application, graphically I want it like the picture I uploaded, this application I want it to be like miro board for ai agents, I want agent when they have this skill installed, use it to communicate with the prompter, and they can upload images show arrows type for example I am creating a game, I want the ai to put a picture of model on the mind board and its thoughts and the prompter can comment on the model with the tools we will make.",
+            None,
+            &[],
+            &[],
+            &MemoryStore::default(),
+        );
+        assert!(
+            !sugs.iter().any(|s| s.category == "game_context"),
+            "Unexpected game_context suggestions: {:?}",
+            sugs
+        );
+        assert!(
+            sugs.iter().any(|s| s.category == "ui_app"),
+            "Expected ui_app suggestions, got: {:?}",
+            sugs
+        );
     }
 }

@@ -105,30 +105,50 @@ const DEFAULT_SETTINGS: AppSettings = {
   minimize_to_tray_on_close: true,
 };
 
+function stripExampleClauses(text: string): string {
+  const markerRe =
+    /\b(for example|for instance|e\.g\.|such as when|like if i(?:'m| am)|say i(?:'m| am)|imagine i(?:'m| am)|suppose i(?:'m| am))\b/i;
+  const kept: string[] = [];
+  for (const sentence of text.split(/(?<=[.!?])\s+/)) {
+    const m = sentence.match(markerRe);
+    if (m && typeof m.index === "number") {
+      const prefix = sentence.slice(0, m.index).trim();
+      if (prefix) kept.push(prefix);
+    } else if (sentence.trim()) {
+      kept.push(sentence.trim());
+    }
+  }
+  const joined = kept.join(" ").trim();
+  return joined || text;
+}
+
 function hasExplicitPresentationIntent(text: string): boolean {
+  const primary = stripExampleClauses(text);
   return /\b(presentation|powerpoint|pptx|slide deck|slides|keynote|google slides|pitch deck|speaker notes)\b/i.test(
-    text
+    primary
   );
 }
 
 function hasExplicitBugIntent(text: string): boolean {
+  const primary = stripExampleClauses(text);
   return /\b(crash|crashes|crashing|panic|panicked|stack trace|traceback|exception|nullpointer|segfault|bug|broken|freezing|memory leak|fails to compile)\b/i.test(
-    text
+    primary
   );
 }
 
 function hasExplicitGameMakingIntent(text: string): boolean {
+  const primary = stripExampleClauses(text);
   const explicitGameMaking =
     /\b(game design|my game|our game|the game we(?:'re| are) (?:making|building)|make a game|making a game|build a game|building a game|create a game|creating a game|develop(?:ing)? a game|game dev|gamedev)\b/i.test(
-      text
+      primary
     );
   if (explicitGameMaking) {
     return true;
   }
 
   const excludedNonMaking =
-    /\b(pc port|xbox|playstation|ps5|ps4|switch|nintendo|emulator|emulation|recompil\w*|decompil\w*|modding|fps unlock|upscal\w*|optimize the rust code|rust port)\b/i.test(
-      text
+    /\b(pc port|xbox|playstation|ps5|ps4|switch|nintendo|emulator|emulation|recompil\w*|decompil\w*|modding|fps unlock|upscal\w*|optimize the rust code|rust port|miro|whiteboard|mind board|application)\b/i.test(
+      primary
     );
   if (excludedNonMaking) {
     return false;
@@ -136,21 +156,23 @@ function hasExplicitGameMakingIntent(text: string): boolean {
 
   return (
     /\b(game mechanic|gameplay mechanic|combat system|melee combat|boss fight|skill tree|character controller|level design|game loop|gameplay loop|hitstop|parry(?:ing)? system|soulslike|metroidvania|roguelike|platformer)\b/i.test(
-      text
-    ) || /\bcombat\b.*\bsnappy\b|\bsnappy\b.*\bcombat\b/i.test(text)
+      primary
+    ) || /\bcombat\b.*\bsnappy\b|\bsnappy\b.*\bcombat\b/i.test(primary)
   );
 }
 
 function hasExplicitWebDesignIntent(text: string): boolean {
+  const primary = stripExampleClauses(text);
   return /\b(website|web design|landing page|webpage|homepage|portfolio site|saas page|hero section|pricing page|storefront|web ui|design system|navbar|footer)\b/i.test(
-    text
+    primary
   );
 }
 
 function hasExplicitVideoCreationIntent(text: string): boolean {
+  const primary = stripExampleClauses(text);
   if (
     /\b(trailer|short film|music video|cutscene|motion graphics|animatic|storyboard|3d animation|2d animation|cinematic clip|promo video|launch video|teaser video|commercial video|youtube intro|video prompt|video director|sora|veo|runway|kling)\b/i.test(
-      text
+      primary
     )
   ) {
     return true;
@@ -158,7 +180,7 @@ function hasExplicitVideoCreationIntent(text: string): boolean {
 
   if (
     /\b(powerpoint|presentations?|pptx|slide deck|slides?|google slides|keynote|pitch deck|essay|term paper|report|docx|word doc|clipchamp|transcripts?|recorded videos?|record videos|have videos|embed video|video call)\b/i.test(
-      text
+      primary
     )
   ) {
     return false;
@@ -166,12 +188,12 @@ function hasExplicitVideoCreationIntent(text: string): boolean {
 
   return (
     /\b(make a video|create a video|generate a video|produce a video|render a video|build a video|film a|animate a|cinematic video|cool video|awesome video|youtube video|tiktok)\b/i.test(
-      text
+      primary
     ) ||
     (/\b(make|making|create|creating|generate|generating|produce|producing|render|rendering|direct|directing|shoot|shooting|animate|animating)\b/i.test(
-      text
+      primary
     ) &&
-      /\b(videos?|animation|commercial|reels?)\b/i.test(text))
+      /\b(videos?|animation|commercial|reels?)\b/i.test(primary))
   );
 }
 

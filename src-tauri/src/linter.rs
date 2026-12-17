@@ -59,7 +59,9 @@ pub fn lint_prompt(
     }
     .to_string();
 
-    let combined = format!("{input_text}\n{forged_prompt}").to_lowercase();
+    // Evaluate contradiction pairs strictly against user input so PromptForge's own
+    // injected playbook/skill wording never triggers false-positive self-contradictions.
+    let combined = input_text.to_lowercase();
     let mut issues: Vec<LintIssue> = Vec::new();
 
     // 1. Minimal/concise vs exhaustive/full-suite scope conflict

@@ -141,6 +141,18 @@ const UI_APP_RULES: &[WordingRule] = &[
         reason: "Maps large-list performance to UI virtualization techniques",
         keywords: &["virtualized rendering", "scroll frame budget", "memoized selectors"],
     },
+    WordingRule {
+        casual_patterns: &["miro board", "mind board", "whiteboard", "mind map"],
+        upgraded_phrase: "interactive infinite-canvas whiteboard with pan/zoom viewport transforms, draggable media/thought nodes, directional edge arrows, and anchored comment annotations",
+        reason: "Translates Miro/mind-board references into concrete spatial-canvas UI architecture",
+        keywords: &["infinite canvas", "node-and-arrow graph", "pan/zoom viewport", "anchored annotations"],
+    },
+    WordingRule {
+        casual_patterns: &["ai agents", "ai agent", "skill installed"],
+        upgraded_phrase: "structured agent-to-canvas skill/tool protocol (MCP / typed JSON actions) enabling AI agents to post image artifacts, reasoning cards, and connectors while streaming prompter review comments back to the agent",
+        reason: "Frames agent-to-human visual collaboration as a deterministic tool/skill IPC contract",
+        keywords: &["agent skill protocol", "typed canvas actions", "bidirectional review loop", "artifact pinning"],
+    },
 ];
 
 const AUDIO_DSP_RULES: &[WordingRule] = &[
@@ -302,8 +314,59 @@ pub fn find_domain_by_id_or_name(key: &str) -> Option<&'static DomainPack> {
         .find(|d| d.id.eq_ignore_ascii_case(trimmed) || d.name.eq_ignore_ascii_case(trimmed))
 }
 
+/// Strips trailing illustrative/hypothetical example clauses (e.g. "for example I am creating a game...")
+/// so secondary examples never hijack primary domain or brief detection.
+pub fn strip_example_clauses(text: &str) -> String {
+    let markers = [
+        "for example",
+        "for instance",
+        "e.g.",
+        "e.g ",
+        "such as when",
+        "like if i am",
+        "like if i'm",
+        "say i am",
+        "say i'm",
+        "imagine i am",
+        "imagine i'm",
+        "suppose i am",
+        "suppose i'm",
+    ];
+    let mut kept = Vec::new();
+    for sentence in text.split_inclusive(['.', '!', '?']) {
+        let lower_s = sentence.to_lowercase();
+        let mut earliest: Option<usize> = None;
+        for m in markers {
+            if let Some(pos) = find_word_boundary_pos(&lower_s, m) {
+                earliest = Some(match earliest {
+                    Some(cur) => cur.min(pos),
+                    None => pos,
+                });
+            }
+        }
+        if let Some(cut) = earliest {
+            let prefix = sentence[..cut].trim();
+            if !prefix.is_empty() {
+                kept.push(prefix.to_string());
+            }
+        } else {
+            let trimmed = sentence.trim();
+            if !trimmed.is_empty() {
+                kept.push(trimmed.to_string());
+            }
+        }
+    }
+    let out = kept.join(" ");
+    if out.trim().is_empty() {
+        text.to_string()
+    } else {
+        out
+    }
+}
+
 pub fn has_explicit_video_creation_intent(text: &str) -> bool {
-    let lower = text.to_lowercase();
+    let primary = strip_example_clauses(text);
+    let lower = primary.to_lowercase();
     let tokens: std::collections::HashSet<&str> = lower
         .split(|c: char| !c.is_alphanumeric() && c != '_' && c != '-')
         .filter(|t| !t.is_empty())
@@ -418,6 +481,7 @@ enum TokenRole {
     Deliverable,
     Neutral,
     Context,
+    Example,
 }
 
 #[derive(Clone, Copy)]
@@ -438,64 +502,91 @@ fn analyze_token_roles(lower: &str) -> Vec<WordOccurrence<'_>> {
     ];
     let context_single = ["have", "has", "had", "using", "about", "regarding", "showcase"];
 
-    for clause in lower.split(['.', '!', '?', ';', ',']) {
-        let base_offset = clause.as_ptr() as usize - lower.as_ptr() as usize;
-        let mut raw_words: Vec<(&str, usize)> = Vec::new();
-        let mut in_word = false;
-        let mut w_start = 0usize;
-        for (idx, ch) in clause.char_indices() {
-            let is_tok = ch.is_alphanumeric() || ch == '_' || ch == '-';
-            if is_tok && !in_word {
-                w_start = idx;
-                in_word = true;
-            } else if !is_tok && in_word {
-                raw_words.push((&clause[w_start..idx], base_offset + w_start));
-                in_word = false;
-            }
-        }
-        if in_word {
-            raw_words.push((&clause[w_start..], base_offset + w_start));
-        }
-
-        let mut last_goal: Option<usize> = None;
-        let mut last_ctx: Option<usize> = None;
-        for (i, &(w, bs)) in raw_words.iter().enumerate() {
-            let prev = if i > 0 { raw_words[i - 1].0 } else { "" };
-            let is_bigram_ctx = matches!(
-                (prev, w),
-                ("i", "have")
-                    | ("we", "have")
-                    | ("from", "my")
-                    | ("from", "our")
-                    | ("with", "my")
-                    | ("based", "on")
-            );
-            let role = if goal_verbs.contains(&w) {
-                last_goal = Some(i);
-                TokenRole::Deliverable
-            } else if is_bigram_ctx || context_single.contains(&w) {
-                last_ctx = Some(i);
-                TokenRole::Context
-            } else {
-                let gd = last_goal
-                    .map(|g| i.saturating_sub(g))
-                    .filter(|&d| d > 0 && d <= 6);
-                let cd = last_ctx
-                    .map(|c| i.saturating_sub(c))
-                    .filter(|&d| d > 0 && d <= 5);
-                match (gd, cd) {
-                    (Some(g), Some(c)) if g < c => TokenRole::Deliverable,
-                    (Some(_), None) => TokenRole::Deliverable,
-                    (Some(g), Some(c)) if c <= g => TokenRole::Context,
-                    (None, Some(_)) => TokenRole::Context,
-                    _ => TokenRole::Neutral,
+    for sentence in lower.split(['.', '!', '?']) {
+        let mut in_example_sentence = false;
+        for clause in sentence.split([';', ',']) {
+            let base_offset = clause.as_ptr() as usize - lower.as_ptr() as usize;
+            let mut raw_words: Vec<(&str, usize)> = Vec::new();
+            let mut in_word = false;
+            let mut w_start = 0usize;
+            for (idx, ch) in clause.char_indices() {
+                let is_tok = ch.is_alphanumeric() || ch == '_' || ch == '-';
+                if is_tok && !in_word {
+                    w_start = idx;
+                    in_word = true;
+                } else if !is_tok && in_word {
+                    raw_words.push((&clause[w_start..idx], base_offset + w_start));
+                    in_word = false;
                 }
-            };
-            occs.push(WordOccurrence {
-                word: w,
-                byte_start: bs,
-                role,
-            });
+            }
+            if in_word {
+                raw_words.push((&clause[w_start..], base_offset + w_start));
+            }
+
+            let mut last_goal: Option<usize> = None;
+            let mut last_ctx: Option<usize> = None;
+            for (i, &(w, bs)) in raw_words.iter().enumerate() {
+                let prev = if i > 0 { raw_words[i - 1].0 } else { "" };
+                let is_example_marker = matches!(
+                    (prev, w),
+                    ("for", "example")
+                        | ("for", "instance")
+                        | ("e", "g")
+                        | ("such", "as")
+                        | ("like", "if")
+                        | ("say", "i")
+                        | ("say", "you")
+                        | ("say", "we")
+                        | ("imagine", "i")
+                        | ("imagine", "you")
+                        | ("suppose", "i")
+                        | ("suppose", "you")
+                ) || w == "eg"
+                    || w == "hypothetical";
+                if is_example_marker {
+                    in_example_sentence = true;
+                }
+
+                let role = if in_example_sentence {
+                    TokenRole::Example
+                } else {
+                    let is_bigram_ctx = matches!(
+                        (prev, w),
+                        ("i", "have")
+                            | ("we", "have")
+                            | ("from", "my")
+                            | ("from", "our")
+                            | ("with", "my")
+                            | ("based", "on")
+                    );
+                    if goal_verbs.contains(&w) {
+                        last_goal = Some(i);
+                        TokenRole::Deliverable
+                    } else if is_bigram_ctx || context_single.contains(&w) {
+                        last_ctx = Some(i);
+                        TokenRole::Context
+                    } else {
+                        let gd = last_goal
+                            .map(|g| i.saturating_sub(g))
+                            .filter(|&d| d > 0 && d <= 6);
+                        let cd = last_ctx
+                            .map(|c| i.saturating_sub(c))
+                            .filter(|&d| d > 0 && d <= 5);
+                        match (gd, cd) {
+                            (Some(g), Some(c)) if g < c => TokenRole::Deliverable,
+                            (Some(_), None) => TokenRole::Deliverable,
+                            (Some(g), Some(c)) if c <= g => TokenRole::Context,
+                            (None, Some(_)) => TokenRole::Context,
+                            _ => TokenRole::Neutral,
+                        }
+                    }
+                };
+                occs.push(WordOccurrence {
+                    word: w,
+                    byte_start: bs,
+                    role,
+                });
+            }
         }
     }
     occs
@@ -690,9 +781,13 @@ pub static DOMAIN_PACKS: &[DomainPack] = &[
         name: "Application, Web & Desktop UI Engineering",
         role_persona: "Staff Frontend & Desktop UX Architect",
         trigger_terms: &[
-            "ui", "ux", "tauri", "app", "dashboard", "modal", "form", "table", "list",
-            "scroll", "keyboard", "shortcut", "accessibility", "api", "database", "auth", "hud",
-            "menu", "inventory ui",
+            "ui", "ux", "tauri", "app", "application", "software", "desktop app", "web app",
+            "dashboard", "modal", "form", "table", "list", "scroll", "keyboard", "shortcut",
+            "accessibility", "api", "database", "auth", "hud", "menu", "inventory ui",
+            "whiteboard", "miro", "mind board", "mind map", "canvas", "board", "diagram",
+            "annotation", "comment", "toolbar", "tool", "tools", "workspace", "editor",
+            "ai agent", "ai agents", "agent", "agents", "skill", "upload", "arrows",
+            "interactive", "collaborative",
         ],
         wording_rules: UI_APP_RULES,
         core_keywords: &[
@@ -967,6 +1062,7 @@ pub fn classify_domains(
 ) -> Vec<(&'static DomainPack, u32)> {
     const MIN_DOMAIN_CONFIDENCE: u32 = 18;
     let lower = transcript.to_lowercase();
+    let primary_lower = strip_example_clauses(transcript).to_lowercase();
     let occs = analyze_token_roles(&lower);
 
     let mut engine_context = String::new();
@@ -1020,6 +1116,7 @@ pub fn classify_domains(
                             TokenRole::Deliverable => 34,
                             TokenRole::Neutral => 20,
                             TokenRole::Context => 6,
+                            TokenRole::Example => 2,
                         };
                     }
                 } else {
@@ -1037,12 +1134,14 @@ pub fn classify_domains(
                             TokenRole::Deliverable => 0u8,
                             TokenRole::Neutral => 1u8,
                             TokenRole::Context => 2u8,
+                            TokenRole::Example => 3u8,
                         });
                     if let Some(role) = best_role {
                         let mut pts = match role {
                             TokenRole::Deliverable => 28,
                             TokenRole::Neutral => 14,
                             TokenRole::Context => 4,
+                            TokenRole::Example => 2,
                         };
                         if pack.id == "game_combat"
                             && trigger == "game"
@@ -1066,7 +1165,7 @@ pub fn classify_domains(
             }
             for rule in pack.wording_rules {
                 for &pat in rule.casual_patterns {
-                    if contains_word_boundary(&lower, pat) {
+                    if contains_word_boundary(&primary_lower, pat) {
                         score += 16;
                     }
                 }
@@ -1204,5 +1303,16 @@ mod tests {
 
         let t8 = "Build a responsive melee combat system with parrying and hitstop for my game";
         assert_eq!(classify_domains(t8, None)[0].0.id, "game_combat");
+
+        // Illustrative "for example I am creating a game" inside an app/whiteboard prompt must NOT hijack to game_combat
+        let t9 = "I want to make an application, graphically I want it like the picture I uploaded, this application I want it to be like miro board for ai agents, I want agent when they have this skill installed, use it to communicate with the prompter, and they can upload images show arrows type for example I am creating a game, I want the ai to put a picture of model on the mind board and its thoughts and the prompter can comment on the model with the tools we will make.";
+        let d9 = classify_domains(t9, None);
+        assert_eq!(d9[0].0.id, "ui_app");
+        assert!(d9.iter().all(|(p, _)| p.id != "game_combat"));
+
+        let t10 = "Build a desktop note-taking application with tags, for example if I am making a video or designing a game";
+        let d10 = classify_domains(t10, None);
+        assert_eq!(d10[0].0.id, "ui_app");
+        assert!(!has_explicit_video_creation_intent(t10));
     }
 }
