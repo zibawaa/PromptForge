@@ -173,10 +173,10 @@ export const Titlebar: React.FC<TitlebarProps> = ({
         <button
           type="button"
           onClick={onOpenTutorial}
-          title="Open Quick Interactive Tour"
+          title="Open 3-Step Quick Demo (Say -> Cleaned Up -> Copy)"
           className="mr-1.5 inline-flex items-center gap-1 border border-[var(--line)] bg-[#161616] px-2.5 py-1.5 font-mono text-[10px] tracking-[0.12em] text-[var(--ink-2)] uppercase transition-colors hover:border-[#EBEBEB] hover:bg-[#0A0A0A] hover:text-[#EBEBEB]"
         >
-          <span>TOUR</span>
+          <span>DEMO</span>
         </button>
         <button
           type="button"

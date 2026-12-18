@@ -9,7 +9,7 @@ on:
       tag:
         description: "Release tag to attach multi-OS installers and updater manifest to"
         required: false
-        default: "v0.4.0"
+        default: "v0.4.1"
 
 permissions:
   contents: write
@@ -33,7 +33,7 @@ jobs:
               src-tauri/target/release/bundle/nsis/*-setup.exe
               src-tauri/target/release/bundle/nsis/*-setup.exe.sig
           - label: macos-aarch64
-            os: macos-latest
+            os: macos-14
             rust_target: aarch64-apple-darwin
             bundles: dmg,app
             artifact_name: bundle-macos-aarch64
@@ -41,15 +41,6 @@ jobs:
               src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg
               src-tauri/target/aarch64-apple-darwin/release/bundle/macos/PromptForge_macos-aarch64.app.tar.gz
               src-tauri/target/aarch64-apple-darwin/release/bundle/macos/PromptForge_macos-aarch64.app.tar.gz.sig
-          - label: macos-x64
-            os: macos-latest
-            rust_target: x86_64-apple-darwin
-            bundles: dmg,app
-            artifact_name: bundle-macos-x64
-            upload_paths: |
-              src-tauri/target/x86_64-apple-darwin/release/bundle/dmg/*.dmg
-              src-tauri/target/x86_64-apple-darwin/release/bundle/macos/PromptForge_macos-x64.app.tar.gz
-              src-tauri/target/x86_64-apple-darwin/release/bundle/macos/PromptForge_macos-x64.app.tar.gz.sig
           - label: linux-x64
             os: ubuntu-22.04
             rust_target: x86_64-unknown-linux-gnu
@@ -114,7 +105,7 @@ jobs:
         run: pnpm tauri build --bundles ${{ matrix.bundles }}
 
       - name: Build macOS DMG + signed updater archive (${{ matrix.rust_target }})
-        if: matrix.os == 'macos-latest'
+        if: startsWith(matrix.os, 'macos-')
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
@@ -188,6 +179,7 @@ jobs:
   publish:
     name: Publish Multi-OS Release & Updater Manifest
     needs: build
+    if: always() && (needs.build.result == 'success' || needs.build.result == 'failure')
     runs-on: ubuntu-latest
     steps:
       - name: Download all OS bundles
@@ -196,7 +188,7 @@ jobs:
           path: dist-release
           merge-multiple: true
 
-      - name: Flatten bundles, build signed latest.json, and generate SHA256SUMS.txt
+      - name: Flatten bundles, create canonical 1-link-per-OS installers, build signed latest.json & SHA256SUMS.txt
         shell: bash
         env:
           INPUT_TAG: ${{ inputs.tag }}
@@ -204,15 +196,33 @@ jobs:
           GITHUB_REF_NAME: ${{ github.ref_name }}
           GITHUB_REPOSITORY: ${{ github.repository }}
         run: |
+          if [ ! -d dist-release ] || [ -z "$(ls -A dist-release 2>/dev/null)" ]; then
+            echo "No build artifacts produced; aborting publish."
+            exit 1
+          fi
           find dist-release -mindepth 2 -type f -exec mv -t dist-release {} +
           find dist-release -mindepth 1 -type d -empty -delete
+
+          # Create permanent version-free canonical installer filenames (1 reliable link per OS)
+          WIN_SRC=$(ls dist-release/*-setup.exe 2>/dev/null | head -n 1 || true)
+          if [ -n "$WIN_SRC" ]; then
+            cp -f "$WIN_SRC" dist-release/PromptForge-Windows-Setup.exe
+          fi
+          MAC_SRC=$(ls dist-release/*_aarch64.dmg dist-release/*.dmg 2>/dev/null | head -n 1 || true)
+          if [ -n "$MAC_SRC" ]; then
+            cp -f "$MAC_SRC" dist-release/PromptForge-macOS.dmg
+          fi
+          LIN_SRC=$(ls dist-release/*.AppImage 2>/dev/null | head -n 1 || true)
+          if [ -n "$LIN_SRC" ]; then
+            cp -f "$LIN_SRC" dist-release/PromptForge-Linux.AppImage
+          fi
 
           TAG="${INPUT_TAG:-}"
           if [ -z "$TAG" ]; then
             if [ "${GITHUB_REF_TYPE:-}" = "tag" ] && [ -n "${GITHUB_REF_NAME:-}" ]; then
               TAG="$GITHUB_REF_NAME"
             else
-              TAG="v0.2.0"
+              TAG="v0.4.1"
             fi
           fi
           echo "RELEASE_TAG=$TAG" >> "$GITHUB_ENV"
@@ -252,7 +262,7 @@ jobs:
 
           manifest = {
               "version": version,
-              "notes": f"PromptForge {tag} — Built-in Local Semantic Brain (zero API keys): Tier 1 all-MiniLM-L6-v2 local embeddings (~87 MB) + Tier 2 quantized Qwen3 0.6B/1.7B Q8_0 GGUF intent analyzer & custom clarifying questions right inside Rust candle.",
+              "notes": f"PromptForge {tag} — Reliable 1-link-per-OS downloads (Windows, macOS, Linux), simplified 3-step first-run demo (say a messy idea -> see what PromptForge cleaned up -> copy), and local semantic brain (MiniLM + Qwen3).",
               "pub_date": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
               "platforms": platforms,
           }
@@ -282,16 +292,16 @@ jobs:
           tag_name: ${{ env.RELEASE_TAG }}
           name: "PromptForge ${{ env.RELEASE_TAG }} — Windows, macOS & Linux"
           body: |
-            ## PromptForge ${{ env.RELEASE_TAG }} (Windows · macOS Apple Silicon & Intel · Linux)
+            ## PromptForge ${{ env.RELEASE_TAG }} — Download (1 Link Per OS)
 
-            ### New in v0.2.0
-            - **Local Secret & PII Scrubber:** Automatically detects and redacts API keys, JWTs, credentials, emails, and private IPs before output, history, or private telemetry.
-            - **Drag-and-Drop Context Attachments (`.srt`, `.vtt`, `.log`, `.txt`, `.md`, Code):** Drop Clipchamp/YouTube transcripts, crash logs, or code files into Studio for automatic local condensation and grounding.
-            - **Prompt Contradiction & Token-Budget Linter:** Real-time per-AI token estimation + conflict detection with 1-click resolution.
-            - **Follow-Up / Fix AI Output Mode:** Paste wrong AI output or errors to forge a surgical delta correction prompt that locks prior invariants.
-            - **Presentation & Bug Triage Briefs (`01E` / `01F`):** Dedicated interactive builders for human-authentic slide decks and root-cause bug/perf triage.
-            - **Native macOS Metal + Accelerate Whisper:** GPU-accelerated local Whisper inference on Apple Silicon (`M1–M4`) out of the box.
-            - **System Tray / Menu Bar Background Mode + Voice Macros:** Instant background access plus spoken project triggers (e.g. `"for my roblox game"`).
-            - **Signed In-App Auto-Updater:** Cryptographically verified one-click updates via `latest.json` across Windows, macOS, and Linux.
+            - **Windows (x64):** [`PromptForge-Windows-Setup.exe`](https://github.com/zibawaa/PromptForge/releases/latest/download/PromptForge-Windows-Setup.exe)
+            - **macOS (Apple Silicon):** [`PromptForge-macOS.dmg`](https://github.com/zibawaa/PromptForge/releases/latest/download/PromptForge-macOS.dmg)
+            - **Linux (x64 AppImage):** [`PromptForge-Linux.AppImage`](https://github.com/zibawaa/PromptForge/releases/latest/download/PromptForge-Linux.AppImage)
+
+            ### What's New in ${{ env.RELEASE_TAG }}
+            - **One Reliable Download Link Per OS:** Permanent version-free installer filenames on `releases/latest` plus resilient multi-OS publishing.
+            - **Simplified 3-Step First-Run Demo:** Say (or try) a messy idea → see exactly what PromptForge cleaned up → copy the prompt in one click.
+            - **Built-In Local Semantic Brain (Zero API Keys):** Optional offline `all-MiniLM-L6-v2` embeddings (~87 MB) + quantized `Qwen3` (`0.6B` / `1.7B`) in Settings.
+            - **Signed In-App Auto-Updater:** Automatic `latest.json` verification across Windows, macOS, and Linux.
           files: |
             dist-release/*

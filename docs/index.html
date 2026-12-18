@@ -759,7 +759,7 @@
         <div class="eyebrow">
           <span class="dot"></span>
           <span id="version-badge"
-            >RELEASE v0.3.0 · WINDOWS · macOS · LINUX · SIGNED AUTO-UPDATES</span
+            >RELEASE v0.4.1 · WINDOWS · macOS · LINUX · SIGNED AUTO-UPDATES</span
           >
         </div>
 
@@ -776,48 +776,25 @@
         <div class="cta-row">
           <a
             id="hero-download-btn"
-            href="https://github.com/zibawaa/PromptForge/releases/latest/download/PromptForge_0.3.0_x64-setup.exe"
+            href="https://github.com/zibawaa/PromptForge/releases/latest/download/PromptForge-Windows-Setup.exe"
             class="btn-primary btn-hero"
           >
             <span id="hero-download-label">DOWNLOAD WINDOWS (.EXE)</span>
             <span>-&gt;</span>
           </a>
           <a
-            id="dl-mac-arm"
-            href="https://github.com/zibawaa/PromptForge/releases/latest/download/PromptForge_0.3.0_aarch64.dmg"
+            id="dl-mac"
+            href="https://github.com/zibawaa/PromptForge/releases/latest/download/PromptForge-macOS.dmg"
             class="btn-ghost btn-hero"
           >
-            <span>macOS APPLE SILICON (.DMG)</span>
+            <span>DOWNLOAD macOS (.DMG)</span>
           </a>
           <a
-            id="dl-mac-x64"
-            href="https://github.com/zibawaa/PromptForge/releases/latest/download/PromptForge_0.3.0_x64.dmg"
+            id="dl-linux"
+            href="https://github.com/zibawaa/PromptForge/releases/latest/download/PromptForge-Linux.AppImage"
             class="btn-ghost btn-hero"
           >
-            <span>macOS INTEL (.DMG)</span>
-          </a>
-          <a
-            id="dl-linux-appimage"
-            href="https://github.com/zibawaa/PromptForge/releases/latest/download/PromptForge_0.3.0_amd64.AppImage"
-            class="btn-ghost btn-hero"
-          >
-            <span>LINUX (.APPIMAGE)</span>
-          </a>
-          <a
-            id="dl-linux-deb"
-            href="https://github.com/zibawaa/PromptForge/releases/latest/download/PromptForge_0.3.0_amd64.deb"
-            class="btn-ghost btn-hero"
-          >
-            <span>LINUX (.DEB)</span>
-          </a>
-          <a
-            id="releases-btn"
-            href="https://github.com/zibawaa/PromptForge/releases/latest"
-            target="_blank"
-            rel="noopener"
-            class="btn-ghost btn-hero"
-          >
-            <span>ALL RELEASES</span>
+            <span>DOWNLOAD LINUX (.APPIMAGE)</span>
           </a>
           <a href="#walkthrough" class="btn-ghost btn-hero">
             <span>WATCH FILM (0:52)</span>
@@ -827,10 +804,10 @@
         <div class="meta-strip">
           <div>
             PLATFORMS:
-            <span id="meta-platform" class="meta-val">WINDOWS · macOS (ARM64/x64) · LINUX (AppImage/deb/rpm)</span>
+            <span id="meta-platform" class="meta-val">WINDOWS (.exe) · macOS (.dmg) · LINUX (.AppImage)</span>
           </div>
           <div>
-            PRIMARY FILE: <span id="meta-filename" class="meta-val">PromptForge_0.3.0_x64-setup.exe</span>
+            PRIMARY FILE: <span id="meta-filename" class="meta-val">PromptForge-Windows-Setup.exe</span>
           </div>
           <div>
             SIZE: <span id="meta-size" class="meta-val tabular">7.02 MiB</span>
@@ -1595,35 +1572,31 @@ Before providing the final output, briefly list your primary design and layout a
           .then((r) => (r.ok ? r.json() : null))
           .then((rel) => {
             if (!rel || !rel.assets) return;
+            const byExact = (name) =>
+              rel.assets.find((a) => a.name && a.name.toLowerCase() === name.toLowerCase());
             const bySuffix = (suffix) =>
               rel.assets.find((a) => a.name && a.name.toLowerCase().endsWith(suffix));
-            const winExe = bySuffix("-setup.exe") || bySuffix(".exe");
-            const macArm = bySuffix("_aarch64.dmg");
-            const macX64 = bySuffix("_x64.dmg");
-            const linuxApp = bySuffix(".appimage");
-            const linuxDeb = bySuffix(".deb");
+            const winExe = byExact("PromptForge-Windows-Setup.exe") || bySuffix("-setup.exe") || bySuffix(".exe");
+            const macDmg = byExact("PromptForge-macOS.dmg") || bySuffix("_aarch64.dmg") || bySuffix(".dmg");
+            const linuxApp = byExact("PromptForge-Linux.AppImage") || bySuffix(".appimage");
 
-            if (macArm) document.getElementById("dl-mac-arm").href = macArm.browser_download_url;
-            if (macX64) document.getElementById("dl-mac-x64").href = macX64.browser_download_url;
-            if (linuxApp) document.getElementById("dl-linux-appimage").href = linuxApp.browser_download_url;
-            if (linuxDeb) document.getElementById("dl-linux-deb").href = linuxDeb.browser_download_url;
+            const macEl = document.getElementById("dl-mac");
+            const linEl = document.getElementById("dl-linux");
+            if (macDmg && macEl) macEl.href = macDmg.browser_download_url;
+            if (linuxApp && linEl) linEl.href = linuxApp.browser_download_url;
 
             const primary =
-              (isMac && (macArm || macX64)) ||
-              (isLinux && (linuxApp || linuxDeb)) ||
+              (isMac && macDmg) ||
+              (isLinux && linuxApp) ||
               winExe ||
-              macArm ||
+              macDmg ||
               linuxApp;
             const primaryLabel =
-              primary === macArm
-                ? "DOWNLOAD macOS APPLE SILICON (.DMG)"
-                : primary === macX64
-                  ? "DOWNLOAD macOS INTEL (.DMG)"
-                  : primary === linuxApp
-                    ? "DOWNLOAD LINUX (.APPIMAGE)"
-                    : primary === linuxDeb
-                      ? "DOWNLOAD LINUX (.DEB)"
-                      : "DOWNLOAD WINDOWS (.EXE)";
+              primary === macDmg
+                ? "DOWNLOAD macOS (.DMG)"
+                : primary === linuxApp
+                  ? "DOWNLOAD LINUX (.APPIMAGE)"
+                  : "DOWNLOAD WINDOWS (.EXE)";
 
             if (primary) {
               document.getElementById("hero-download-btn").href = primary.browser_download_url;

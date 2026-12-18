@@ -2533,7 +2533,17 @@ export function App() {
       <AppTutorialModal
         open={tutorialOpen}
         onClose={handleCloseTutorial}
-        onJumpToNav={(nextNav) => setNav(nextNav)}
+        isRecording={isRecording}
+        isTranscribing={isTranscribing}
+        liveInterimText={liveInterimText}
+        transcript={transcript}
+        targetAi={targetAi}
+        onToggleRecord={() => void handleToggleRecord()}
+        onApplyToStudio={(cleanedText, synthesized) => {
+          setTranscript(cleanedText);
+          setResult(synthesized);
+          setNav("studio");
+        }}
       />
     </div>
   );

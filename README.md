@@ -8,18 +8,15 @@ Turn rough, stuttered speech or plain ideas into high-precision, practitioner-gr
 
 ---
 
-## Multi-OS Release Downloads (`v0.3.0`)
+## Download (1 Link Per OS — Always Latest)
 
-| OS | Package | Notes |
+| OS | Direct Download | Notes |
 | --- | --- | --- |
-| Windows 10 / 11 (`x64`) | [`PromptForge_0.3.0_x64-setup.exe`](https://github.com/zibawaa/PromptForge/releases/latest/download/PromptForge_0.3.0_x64-setup.exe) | NSIS installer + signed in-app auto-updates |
-| macOS Apple Silicon (`M1–M4`) | [`PromptForge_0.3.0_aarch64.dmg`](https://github.com/zibawaa/PromptForge/releases/latest/download/PromptForge_0.3.0_aarch64.dmg) | Native **Metal GPU + Accelerate** Whisper + signed auto-updates |
-| macOS Intel (`x64`) | [`PromptForge_0.3.0_x64.dmg`](https://github.com/zibawaa/PromptForge/releases/latest/download/PromptForge_0.3.0_x64.dmg) | Accelerate CPU Whisper + signed auto-updates |
-| Linux (`x64` Portable) | [`PromptForge_0.3.0_amd64.AppImage`](https://github.com/zibawaa/PromptForge/releases/latest/download/PromptForge_0.3.0_amd64.AppImage) | `chmod +x` + signed in-app auto-updates |
-| Linux (Debian / Ubuntu) | [`PromptForge_0.3.0_amd64.deb`](https://github.com/zibawaa/PromptForge/releases/latest/download/PromptForge_0.3.0_amd64.deb) | `sudo apt install ./PromptForge_0.3.0_amd64.deb` |
-| Linux (Fedora / RHEL) | [`PromptForge-0.3.0-1.x86_64.rpm`](https://github.com/zibawaa/PromptForge/releases/latest) | `.rpm` package on Releases |
-| Signed Updater Manifest | [`latest.json`](https://github.com/zibawaa/PromptForge/releases/latest/download/latest.json) | Cryptographically verified Minisign auto-updater feed |
-| Verification | [`SHA256SUMS.txt`](https://github.com/zibawaa/PromptForge/releases/latest/download/SHA256SUMS.txt) | SHA-256 checksums for all platforms |
+| **Windows** (`x64`) | [**Download for Windows (`.exe`)**](https://github.com/zibawaa/PromptForge/releases/latest/download/PromptForge-Windows-Setup.exe) | NSIS installer + signed in-app auto-updates |
+| **macOS** (Apple Silicon) | [**Download for macOS (`.dmg`)**](https://github.com/zibawaa/PromptForge/releases/latest/download/PromptForge-macOS.dmg) | Native Metal GPU Whisper + signed auto-updates |
+| **Linux** (`x64`) | [**Download for Linux (`.AppImage`)**](https://github.com/zibawaa/PromptForge/releases/latest/download/PromptForge-Linux.AppImage) | `chmod +x` + signed auto-updates (`.deb`/`.rpm` also on [Releases](https://github.com/zibawaa/PromptForge/releases/latest)) |
+
+- **Checksums:** [`SHA256SUMS.txt`](https://github.com/zibawaa/PromptForge/releases/latest/download/SHA256SUMS.txt) · **Signed Auto-Updater:** [`latest.json`](https://github.com/zibawaa/PromptForge/releases/latest/download/latest.json)
 
 > **macOS / Linux Quick Tip:** Unsigned community builds on macOS may require `xattr -cr /Applications/PromptForge.app` (or right-click → Open) on first launch. On Linux, Mini-HUD auto-paste uses `wtype` (Wayland) or `xdotool` (X11) with full clipboard fallback.
 
